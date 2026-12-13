@@ -1,0 +1,70 @@
+"""0.14: the workspace Overview — open findings by severity, this week's new and fixed, accepted risk,
+per application its open counts, "not found in last run", and each environment's last run; other workspaces never counted."""
+import os,sys,pathlib,asyncio,json,base64,time
+from unittest.mock import patch
+from itsdangerous import TimestampSigner
+import httpx
+R=pathlib.Path(__file__).resolve().parents[1];sys.path.insert(0,str(R))
+from tests.pg import temporary_database
+async def main():
+ with temporary_database() as dsn:
+  env={'APP_ENV':'local','PUBLIC_BASE_URL':'http://localhost:8787','OIDC_ISSUER':'http://localhost:8789/realms/strix','OIDC_CLIENT_ID':'test-client','OIDC_CLIENT_SECRET':'t'*40,'SESSION_SECRET':'s'*40,'SETTINGS_ENCRYPTION_KEY':'e'*40,'PERSONA_SECRET':'p'*48,'WORKER_TOKEN':'w'*40,'WORKER_URL':'http://worker.internal','DATABASE_URL':dsn,'SCAN_ALLOWED_HOSTS':'shop.test','MAX_SCAN_BUDGET_USD':'1'}
+  with patch.dict(os.environ,env,clear=True):
+   from app.common import database
+   from app.web import create_app
+   app=create_app()
+   SUMMARY={}  # the Worker's jobs: it has its own database and answers /jobs/summary
+   now=time.time();day=86400
+   with database() as c:
+    c.execute('INSERT INTO sessions VALUES (?,?,?,?)',('one','one','csrf-one',now+900))
+    c.execute("INSERT INTO workspaces (id,name,description,hosts,created) VALUES ('b','Project B','','[]'::jsonb,1)")
+    for a,name,ws in (('a1','Shop','default'),('a2','Admin','default'),('a3','Other','b')):
+     c.execute("INSERT INTO applications (id,name,created_by,created,updated,workspace_id) VALUES (?,?,'one',0,0,?)",(a,name,ws))
+    for e,a,name in (('e1','a1','Staging'),('e2','a1','Production'),('e3','a2','Dev'),('e4','a3','Dev')):
+     c.execute("INSERT INTO environments (id,application_id,name,targets,created,updated) VALUES (?,?,?,'[\"https://shop.test/\"]'::jsonb,0,0)",(e,a,name))
+    SUMMARY['11111111111111111111111111111111']={'id':'11111111111111111111111111111111','status':'completed','ended':now-day,'cost_usd':0.42}
+    SUMMARY['00000000000000000000000000000000']={'id':'00000000000000000000000000000000','status':'failed','ended':now-5*day,'cost_usd':0.1}
+    c.execute("INSERT INTO job_environments (job_id,environment_id,started_by,created) VALUES ('00000000000000000000000000000000','e1','one',?),('11111111111111111111111111111111','e1','one',?)",(now-5*day,now-2*day))
+    def f(i,ws,app_,envi,sev,status,first,status_at=None,not_found=None):
+     c.execute("INSERT INTO findings (id,workspace_id,application_id,environment_id,scope_key,match_key,title,severity,status,first_seen,last_seen,status_at,not_found_job) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",(i,ws,app_,envi,'env:'+str(envi),'k'+i,'T'+i,sev,status,first,first,status_at,not_found))
+    f('1','default','a1','e1','critical','open',now-2*day,not_found='j1')
+    f('2','default','a1','e1','high','open',now-30*day)
+    f('3','default','a1','e2','high','open',now-30*day)
+    f('4','default','a2','e3','medium','open',now-day)
+    f('5','default','a2','e3','info','open',now-day)
+    f('6','default','a1','e1','low','fixed',now-30*day,status_at=now-day)
+    f('7','default','a1','e1','low','fixed',now-30*day,status_at=now-20*day)
+    f('8','default','a1','e1','medium','accepted',now-30*day)
+    f('9','default',None,None,'low','open',now-30*day)
+    f('10','b','a3','e4','critical','open',now-day)
+    f('11','default','a2','e3','low','false_positive',now-30*day)
+   cookie=TimestampSigner(env['SESSION_SECRET']).sign(base64.b64encode(json.dumps({'sid':'one'}).encode())).decode()
+   running={'id':'j9','status':'running','target':'https://shop.test/','created':now,'mode':'quick'}
+   async def remote(req):
+    if req.url.path=='/jobs':return httpx.Response(200,json=[running,{'id':'11111111111111111111111111111111','status':'completed'}])
+    if req.url.path=='/jobs/summary':return httpx.Response(200,json=[SUMMARY[i] for i in req.url.params['ids'].split(',') if i in SUMMARY])
+    if req.url.path=='/findings-artifacts':return httpx.Response(200,json=[])
+    return httpx.Response(200,json={'ready':False,'fixture':False})
+   real=httpx.AsyncClient
+   def mock(*a,**kw):kw['transport']=httpx.MockTransport(remote);return real(*a,**kw)
+   import app.web as web
+   with patch.object(web.httpx,'AsyncClient',mock):
+    async with real(transport=httpx.ASGITransport(app=app),base_url='http://localhost:8787') as c:
+     c.cookies.set('strix_session',cookie)
+     r=await c.get('/api/overview',headers={'X-Workspace':'default'});assert r.status_code==200,r.text;o=r.json()
+     assert o['workspace']['id']=='default'
+     assert o['open']=={'critical':1,'high':2,'medium':1,'low':1,'info':1},o['open']
+     assert o['false_positive']==1,'every status is counted'
+     assert [t['id'] for t in o['top']]==['1','2','3','4','9'] and set(o['top'][0])>={'id','title','severity','application','environment','endpoint'},'the highest open findings, most severe first, at most five'
+     assert o['new_7d']==3 and o['fixed_7d']==1 and o['accepted']==1,o
+     apps={a['name']:a for a in o['applications']}
+     assert list(apps)==['Admin','Shop'] and 'Other' not in apps
+     assert apps['Shop']['open']=={'critical':1,'high':2,'medium':0,'low':0,'info':0} and apps['Admin']['open']['info']==1 and apps['Shop']['not_found']==1 and apps['Admin']['not_found']==0
+     envs={e['name']:e for e in apps['Shop']['environments']}
+     assert envs['Staging']['last_run']=={'job_id':'11111111111111111111111111111111','status':'completed','ended':now-day,'cost_usd':0.42},envs['Staging']
+     assert envs['Production']['last_run'] is None
+     assert [j['id'] for j in o['running']]==['j9']
+     o=(await c.get('/api/overview',headers={'X-Workspace':'b'})).json()
+     assert o['open']=={'critical':1,'high':0,'medium':0,'low':0,'info':0} and [t['id'] for t in o['top']]==['10'] and [a['name'] for a in o['applications']]==['Other']
+asyncio.run(main())
+print('Passed: the overview counts open, new, fixed and accepted findings per workspace, per application and per environment.')

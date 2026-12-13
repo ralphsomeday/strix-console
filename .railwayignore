@@ -1,0 +1,4 @@
+# Never upload local agent workspaces or local secrets with `railway up`.
+.superpowers/
+.private/
+.env*

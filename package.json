@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Railway infrastructure-as-code SDK for .railway/railway.ts (railway config plan/apply).",
+  "devDependencies": {
+    "railway": "3.21.0"
+  }
+}

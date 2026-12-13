@@ -1,0 +1,73 @@
+{
+  "realm": "strix",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "sslRequired": "all",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 900,
+  "groups": [
+    {
+      "name": "strix-operators"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "strix-console",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${STRIX_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "${STRIX_PUBLIC_BASE_URL}/auth/callback"
+      ],
+      "webOrigins": [
+        "${STRIX_PUBLIC_BASE_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "${STRIX_INITIAL_OPERATOR_USERNAME}",
+      "enabled": true,
+      "emailVerified": false,
+      "firstName": "Strix",
+      "lastName": "Operator",
+      "groups": [
+        "/strix-operators"
+      ],
+      "requiredActions": [
+        "UPDATE_PASSWORD",
+        "CONFIGURE_TOTP"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${STRIX_INITIAL_OPERATOR_PASSWORD}",
+          "temporary": true
+        }
+      ]
+    }
+  ]
+}

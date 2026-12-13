@@ -1,0 +1,115 @@
+name: Source checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+      - run: python tests/test_launcher.py
+      - run: python tests/check_release.py
+      - run: python -m compileall -q app deploy tests
+      - run: pip install -r requirements.txt
+      - run: python tests/test_pg.py
+      - run: python tests/test_settings.py
+      - run: python tests/test_worker_queue.py
+      - run: python tests/test_queue_leases.py
+      - run: python tests/test_parallel.py
+      - run: python tests/test_live_budget.py
+      - run: python tests/test_applications.py
+      - run: python tests/test_personas.py
+      - run: python tests/test_totp.py
+      - run: python tests/test_persona_launch.py
+      - run: python tests/test_persona_helper.py
+      - run: python tests/test_copilot.py
+      - run: python tests/test_inbox.py
+      - run: python tests/test_inbound.py
+      - run: python tests/test_persona_inbox.py
+      - run: python tests/test_redact.py
+      - run: python tests/test_workspace_migration.py
+      - run: python tests/test_workspaces.py
+      - run: python tests/test_workspace_scope.py
+      - run: python tests/test_shared_assessments.py
+      - run: python tests/test_assessment_plans.py
+      - run: python tests/test_copilot_context.py
+      - run: python tests/test_findings_capture.py
+      - run: python tests/test_findings.py
+      - run: python tests/test_sidebar.py
+      - run: python tests/test_bulk_archive.py
+      - run: python tests/test_modals.py
+      - run: python tests/test_new_assessment.py
+      - run: python tests/test_limits.py
+      - run: python tests/test_queue_page.py
+      - run: python tests/test_follow.py
+      - run: python tests/test_overview.py
+      - run: python tests/test_overview_ui.py
+      - run: python tests/test_report_pdf_fonts.py
+      - run: python tests/test_service_databases.py
+      - run: python tests/test_worker_reads.py
+      - run: python tests/test_ui_polish.py
+      - run: python tests/test_history_brief.py
+      - run: python tests/test_delete_assessments.py
+      - run: python tests/test_workspace_logo.py
+      - run: python tests/test_connection_workspaces.py
+      - run: python tests/test_finding_nav.py
+      - run: python tests/test_schedule_slots.py
+      - run: python tests/test_agent_report.py
+      - run: python tests/test_schedules.py
+      - run: python tests/test_schedule_tick.py
+      - run: python tests/test_trigger.py
+      - run: python tests/test_schedules_ui.py
+      - run: python tests/test_loading_ui.py
+      - run: python tests/test_integrations_unit.py
+      - run: python tests/test_linear_client.py
+      - run: python tests/test_integrations_settings.py
+      - run: python tests/test_integrations_loop.py
+      - run: python tests/test_linear_sync.py
+      - run: python tests/test_integrations_ui.py
+      - run: python tests/test_run_events.py
+      - run: python tests/test_run_events_api.py
+      - run: python tests/test_activity_ui.py
+      - run: python tests/test_copilot_markdown.py
+      - run: python tests/test_confirm_dialog.py
+      - run: python tests/test_migrations.py
+      - run: python tests/test_pause.py
+      - run: python tests/test_artifacts.py
+      - run: python tests/test_health.py
+      - run: python tests/test_consumer_resilience.py
+      - run: python tests/test_time_limit.py
+      - run: python tests/test_caido_start.py
+      - run: python tests/test_progress.py
+      - run: python tests/test_usage.py
+      - run: python tests/test_motion.py
+      - run: python tests/test_scan_options.py
+      - run: python tests/test_agent_map.py
+      - run: python tests/test_llm_connections.py
+      - run: python tests/test_fingerprint.py
+      - run: python tests/test_run_config.py
+      - run: python tests/test_report_pdf.py
+      - run: python tests/test_bootstrap.py
+      - run: python tests/check_railway_config.py
+      - run: python tests/test_keycloak_start.py
+      - run: python tests/test_import_reports.py
+      - run: python tests/test_provider_preflight.py
+      - run: python tests/test_model_guidance.py
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend

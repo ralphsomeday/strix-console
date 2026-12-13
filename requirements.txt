@@ -1,0 +1,10 @@
+fastapi==0.166.0
+uvicorn==0.56.0
+Authlib==1.9.11
+httpx==0.29.0
+itsdangerous==2.2.0
+psycopg[binary]==3.3.2
+fpdf2==2.9.0
+markdown-it-py==4.3.0
+pydantic-ai-slim[ag-ui,openai,anthropic]==2.80.0
+Pillow==13.0.0

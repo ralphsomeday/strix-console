@@ -1,0 +1,21 @@
+# Never commit credentials, runtime data, or assessment artifacts
+.private/
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.sqlite3*
+/data/
+/workspace/
+strix_runs/
+reports/
+scan.log
+*-process.json
+local-e2e-result.json
+.DS_Store
+
+node_modules/
+frontend/dist/

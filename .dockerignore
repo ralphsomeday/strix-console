@@ -1,0 +1,11 @@
+.git
+.private
+.venv
+**/__pycache__
+.env*
+reports
+strix_runs
+*-process.json
+
+**/node_modules
+frontend/dist
