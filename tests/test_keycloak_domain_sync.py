@@ -17,10 +17,10 @@ case "$1" in
 esac
 ''');p.chmod(0o755);return p,log
 
-def run(d,base,login_ok=True):
+def run(d,base,login_ok=True,extra=None):
  kcadm,log=fake_kcadm(d,login_ok)
  env={'PATH':os.environ['PATH'],'KC_SH':'/bin/echo','KC_WAIT_SECONDS':'0','KCADM':str(kcadm),'KC_SYNC_TRIES':'2','KC_SYNC_DELAY':'0',
-      'STRIX_PUBLIC_BASE_URL':base,'KC_HOSTNAME':'https://kc.example.com','KC_BOOTSTRAP_ADMIN_USERNAME':'admin','KC_BOOTSTRAP_ADMIN_PASSWORD':'pw-test'}
+      'STRIX_PUBLIC_BASE_URL':base,'KC_HOSTNAME':'https://kc.example.com','KC_BOOTSTRAP_ADMIN_USERNAME':'admin','KC_BOOTSTRAP_ADMIN_PASSWORD':'pw-test',**(extra or {})}
  r=subprocess.run(['sh',str(S)],env=env,capture_output=True,text=True,timeout=30)
  return r,(log.read_text().splitlines() if log.exists() else [])
 
@@ -47,4 +47,12 @@ with tempfile.TemporaryDirectory() as t:
  r,calls=run(d,'https://strix.example.com/"],"x')
  assert r.returncode!=0 and calls==[] and 'STRIX_PUBLIC_BASE_URL' in r.stderr,(r.returncode,calls,r.stderr)
 
-print('Passed: Keycloak points the Console client at the current public address on every start.')
+# 0.18.4: every start also sets the strix realm's idle timeout to SESSION_IDLE_MINUTES (default 60, kept to 15-120),
+# so an existing Keycloak follows the Console's setting (the realm import only applies on a first start).
+for extra,seconds in (({},3600),({'SESSION_IDLE_MINUTES':'30'},1800),({'SESSION_IDLE_MINUTES':'999'},7200),({'SESSION_IDLE_MINUTES':'x; rm -rf /'},3600)):
+ with tempfile.TemporaryDirectory() as t:
+  r,calls=run(pathlib.Path(t),'https://strix.example.com',extra=extra)
+  realm=[c for c in calls if c.startswith('update realms/strix ')]
+  assert realm and f'ssoSessionIdleTimeout={seconds}' in realm[0],(extra,calls)
+
+print('Passed: Keycloak points the Console client at the current public address and follows the Console idle timeout on every start.')

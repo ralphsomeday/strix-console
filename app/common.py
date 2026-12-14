@@ -85,6 +85,14 @@ class ScanInput(BaseModel):
         return value
 
 
+def session_idle_seconds() -> int:
+    """SESSION_IDLE_MINUTES: a sign-in ends after this long without activity. Default 60, kept between 15 and 120;
+    the eight-hour maximum applies whatever this is. Keycloak's idle timeout follows the same variable."""
+    raw = (os.environ.get("SESSION_IDLE_MINUTES") or "").strip()
+    minutes = int(raw) if raw.isdigit() else 60
+    return max(15, min(120, minutes)) * 60
+
+
 def max_scan_minutes() -> int:
     """Operator-configured ceiling for one assessment's time limit (default 4 hours, never above 24)."""
     return max(1, min(1440, int(os.environ.get("MAX_SCAN_MINUTES", "240"))))
