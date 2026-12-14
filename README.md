@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.17.3** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.17.4** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -188,7 +188,7 @@ Clean up only the exact recorded local test processes and the `rg-strix-ui-1212`
 
 ## Railway deployment and credentials
 
-See `deploy/railway/README.md` for service layout, first-login credentials and required references. Keep `SESSION_SECRET`, `SETTINGS_ENCRYPTION_KEY`, `PERSONA_SECRET`, database secrets and worker tokens stable across deployments. Back up the encryption key separately with database recovery material; changing it without migration makes saved provider keys unreadable.
+See `deploy/railway/README.md` for service layout, first-login credentials, required references and how to put the Console on a custom domain (0.17.4: add the domain, redeploy Console and Keycloak; Keycloak updates the sign-in callback itself). Keep `SESSION_SECRET`, `SETTINGS_ENCRYPTION_KEY`, `PERSONA_SECRET`, database secrets and worker tokens stable across deployments. Back up the encryption key separately with database recovery material; changing it without migration makes saved provider keys unreadable.
 
 The current authenticated preview serves its compiled frontend and API on one origin. The frontend is static-build compatible; splitting it into a free Railway Website requires a separately validated cookie/CORS topology. Do not claim that migration is already complete. See `deploy/STATIC-HOSTING.md`.
 
