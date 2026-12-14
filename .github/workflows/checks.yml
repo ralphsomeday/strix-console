@@ -106,6 +106,7 @@ jobs:
       - run: python tests/test_bootstrap.py
       - run: python tests/check_railway_config.py
       - run: python tests/test_keycloak_start.py
+      - run: python tests/test_keycloak_domain_sync.py
       - run: python tests/test_import_reports.py
       - run: python tests/test_provider_preflight.py
       - run: python tests/test_model_guidance.py

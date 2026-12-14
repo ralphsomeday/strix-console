@@ -112,6 +112,7 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - Deploy with `railway up --service X --ci`; set variables with `railway variables --set`. Never `railway config apply` on the test project.
 - After a deploy, verify: `/healthz`, the served bundle name matches `frontend/dist`, and the service logs have no traceback.
 - Starting a real scan spends model credit: only with the owner's go-ahead.
+- **First-boot settings do not follow later changes.** Keycloak's realm import, the bootstrap admin and the initial operator are applied once, on an empty database; Railway variables such as `RAILWAY_PUBLIC_DOMAIN` are filled in at deploy time. Anything that must track a variable after install (like the Console's sign-in callback) is re-applied on every start, and the docs say which services to redeploy (`test_keycloak_domain_sync`).
 
 ## Cost and usage figures
 
