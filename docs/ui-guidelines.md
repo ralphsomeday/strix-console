@@ -50,6 +50,7 @@ Rules every screen follows. Check new and changed forms against them before a re
 - **Notes and warnings span the whole form.** A provider note or warning sits below the row of fields it is about, full width, never squeezed under one narrow field.
 - **No badge in the middle of a sentence.** A list row is a title, then one quiet meta line (status dot and plain text, separated by ·), with the action on the right and vertically centred. Badges go at the end of a row or in a header, never between words.
 - **Focus rings are soft and follow the element's rounded corners** (`box-shadow`, not a square `outline` box with an offset) and only show for keyboard focus (`:focus-visible`). Never remove the keyboard indicator altogether.
+- **News arrives in a fixed place.** Something that shows up after the page has loaded (a newer release) goes where it moves nothing: under the version at the bottom of the sidebar and inline next to "UI v…" in the Settings heading, never as a banner at the top of a page (`test_update_notice_ui`).
 - **No page footers.** The version is shown once, at the bottom of the sidebar, and stays visible (shortened to `v0.x.y`) when the sidebar is collapsed. A caveat that matters (for example, that allowlisting is not network isolation) goes next to the setting it is about.
 
 ## Editors and dialogs

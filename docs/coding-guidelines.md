@@ -66,6 +66,7 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **No secret in the repo or the template.** No LLM key, no default password; secrets are generated locally and never printed.
 - **State changes need a session and the CSRF token** (`identity(request, True)` + `X-CSRF-Token`). Reads need a session.
 - **Authorization on every object.** Look things up by id *and* owner or workspace; a guessed id from another operator or workspace gets 404 (see the Copilot connection header test).
+- **Calls home are anonymous, rare and optional.** A check the Console makes on its own (latest release, model guidance) sends no credentials, cookies or deployment details, caches its answer (a day for releases), stays quiet when the remote is down, and can be turned off with a variable (`UPDATE_CHECK_DISABLED=1`). Links taken from the answer are only passed on if they point where expected (`test_update_check`).
 - **Scans only hit allowed hosts.** Targets must be in the workspace's allowlist; a new workspace allows nothing.
 - **Redact before storing or showing logs** (`app/redact.py`). Worker output shown in the UI is private to signed-in operators.
 - **Test-only switches stay in test.** `FIXTURE_EXECUTOR=1` only with `APP_ENV=test`, never in production.

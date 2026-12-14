@@ -602,3 +602,19 @@ button.graph-node:hover{border-color:#4a5562;background:#1d2127}.graph-node.sele
 .md-table table{border-collapse:collapse;width:100%;font-size:12px}.md-table th,.md-table td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--border);min-width:90px}
 .md-table th{font-weight:600;color:#c9ced6;background:#1b1e24}.md-table tr:last-child td{border-bottom:0}
 .confirm-backdrop{z-index:90}.confirm-dialog{width:min(460px,100%);padding:24px}.confirm-dialog h2{font-size:17px;line-height:1.4;margin-bottom:10px;overflow-wrap:anywhere}.confirm-dialog p{font-size:12px;line-height:1.7}.confirm-details{list-style:none;margin:14px 0 0;padding:12px 14px;border:1px solid var(--border);border-radius:7px;background:#11151a;font-size:12px;line-height:1.6;color:#c9d1d9;display:grid;gap:4px;overflow-wrap:anywhere}.confirm-dialog .hint{margin:14px 0 0;font-size:11px}.confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}.button.danger-solid{background:#5c1d1d;border-color:#8f2c2c;color:#fde2e2;font-weight:600}.button.danger-solid:hover{background:#742424}
+
+/* 0.18.0: a newer release, on the sidebar's version line and in the Settings heading. Quiet, and in a fixed place. */
+.update-link{color:var(--accent);text-decoration:none;white-space:nowrap}
+.update-link:hover{text-decoration:underline}
+.update-link:focus-visible{box-shadow:0 0 0 2px rgba(200,245,137,.35);border-radius:4px}
+.update-link svg{vertical-align:-1px;margin-left:2px}
+.update-note{color:var(--muted)}
+.version-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (max-width:1100px){.update-how{display:none}}
+@media (max-width:480px){.version-label:has(.update-note) .version-current,.update-sep{display:none}}
+.update-short{display:none}
+@media (max-width:480px){.update-long{display:none}.update-short{display:inline}.version-label{flex-shrink:0}}
+.update-note a{color:var(--accent);text-decoration:none;white-space:nowrap}
+.update-note a:hover{text-decoration:underline}
+.update-note svg{vertical-align:-1px;margin-left:2px}
+.app-version{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

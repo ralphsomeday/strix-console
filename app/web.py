@@ -36,6 +36,7 @@ from .integrations import IntegrationError
 from . import logos
 from .provider_options import azure_options
 from .model_guidance import guidance
+from .updates import update_status
 from .agent_report import compose, overview as report_overview
 from . import schedules
 from .report_pdf import render_pdf
@@ -577,6 +578,12 @@ def create_app():
     async def model_guidance(request: Request):
         identity(request)
         return await guidance()
+
+    @app.get("/api/updates")
+    async def updates(request: Request):
+        """Whether a newer Strix Console release is out (checked against GitHub Releases at most once a day)."""
+        identity(request)
+        return await update_status()
 
     @app.put("/api/settings/budget")
     def save_budget(request: Request, data: BudgetSettings):

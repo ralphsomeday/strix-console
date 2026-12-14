@@ -31,7 +31,9 @@ A custom domain for Keycloak itself works the same way: add it on the Keycloak s
 
 ## Updates
 
-Each release of Strix Console is a merge to the `main` branch of this repository. Your deployment does not change by itself:
+Each release of Strix Console is a merge to the `main` branch of this repository, published as a [GitHub Release](https://github.com/ralphsomeday/strix-console/releases) with notes on what changed. The Console tells you when one is out: **Update available** under the version in the sidebar, and **What's new · How to update** in the Settings heading. It asks GitHub at most once a day and sends nothing about your deployment; set `UPDATE_CHECK_DISABLED=1` on the Console service to turn that off. For an email on each release, watch this repository on GitHub (Watch → Custom → Releases).
+
+Your deployment does not change by itself:
 
 1. Railway shows **New version of the upstream repo available** on each service built from this repository (Console, Worker, Keycloak, Bootstrap). **Check for updates** in a service's Settings → Source looks for one straight away.
 2. Click **Update** on each of those services. Update the **Worker** only when no assessment is running, because updating restarts it and stops the scan in progress.
