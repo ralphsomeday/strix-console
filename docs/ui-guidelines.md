@@ -37,6 +37,7 @@ Rules every screen follows. Check new and changed forms against them before a re
 
 ## Releases
 
+- The tab icon comes from `docs/icon.png`: `favicon.ico` (16/32/48), `icon-192.png` and a square `apple-touch-icon.png` in `frontend/public`, linked from `index.html` and served at `/favicon.ico` (`test_favicon`). Regenerate all three when the icon changes.
 - Every UI rebuild increments the UI version (`VERSION` and `frontend/package.json`), shown in the sidebar footer.
 
 ## Alignment and spacing

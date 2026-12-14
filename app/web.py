@@ -522,6 +522,10 @@ def create_app():
         message["received"] = row["received"]
         return message
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(Path(__file__).parent / "static/favicon.ico", media_type="image/x-icon")
+
     @app.get("/")
     def index():
         return FileResponse(Path(__file__).parent / "static/index.html")
