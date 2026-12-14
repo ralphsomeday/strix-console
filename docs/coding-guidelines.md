@@ -155,3 +155,8 @@ Don't add a framework, state library, CSS framework or database to solve one pro
   "**Short-term**\n3. ..." stays a list. Preview changes by rendering a sample to PNG (PDFKit) and looking at it.
 - `web.py` defines its routes as functions inside `create_app` (`overview`, `report_pdf` ...), and they shadow module
   imports of the same name: import helpers under a distinct name (`overview as report_overview`).
+- fpdf2 continues the page wherever `header()` leaves the cursor: end the running header with
+  `set_y(self.t_margin)`, or the text that flows onto a new page prints on top of the header (`test_report_pdf_layout`).
+- Code blocks are not left to `write_html` (it gives them no box): `_code_block` draws each as a shaded, bordered box
+  like a Slack code block, hard-wraps long lines and continues a long block in a new box on the next page. fpdf2
+  draws no shade behind inline text, so inline code gets a colour only.
