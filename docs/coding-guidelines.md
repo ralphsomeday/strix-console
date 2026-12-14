@@ -66,6 +66,7 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **No secret in the repo or the template.** No LLM key, no default password; secrets are generated locally and never printed.
 - **State changes need a session and the CSRF token** (`identity(request, True)` + `X-CSRF-Token`). Reads need a session.
 - **Authorization on every object.** Look things up by id *and* owner or workspace; a guessed id from another operator or workspace gets 404 (see the Copilot connection header test).
+- **Calls home are anonymous, rare and optional.** A check the Console makes on its own (latest release, model guidance) sends no credentials, cookies or deployment details, caches its answer (a day for releases), stays quiet when the remote is down, and can be turned off with a variable (`UPDATE_CHECK_DISABLED=1`). Links taken from the answer are only passed on if they point where expected (`test_update_check`).
 - **Scans only hit allowed hosts.** Targets must be in the workspace's allowlist; a new workspace allows nothing.
 - **Redact before storing or showing logs** (`app/redact.py`). Worker output shown in the UI is private to signed-in operators.
 - **Test-only switches stay in test.** `FIXTURE_EXECUTOR=1` only with `APP_ENV=test`, never in production.
@@ -138,7 +139,9 @@ Don't add a framework, state library, CSS framework or database to solve one pro
   integration's queue goes out in order: an older row that is waiting or failing holds back the younger ones.
   The Console records the issue state it sent only after Linear accepted it (`pending_state_type` until then), so
   its echo is recognised and a failed move never makes a later move inside a group look like a reopen. A run is
-  announced once per integration (`run_notices`), and only runs started after the integration was connected.
+  announced once per integration (`run_notices`), and only runs started after the integration was connected. A new
+  Strix Console release is posted once per workspace's Slack (`release_notices`), also to a Slack connected later
+  (`test_release_slack`).
 - **Deleting a parent never trips a child's foreign key.** When a child row must not vanish silently (a schedule under
   an environment), the parent's delete checks for it and answers 409 with what to do, at every level that cascades
   (application and environment), instead of a 500.

@@ -28,3 +28,17 @@ To serve the Console on your own domain (for example `strix.example.com`):
 The automatic step signs in with `KC_BOOTSTRAP_ADMIN_USERNAME` and `KC_BOOTSTRAP_ADMIN_PASSWORD`. If you removed that temporary administrator (as recommended above) or changed its password, Keycloak's log says `Could not sign in to Keycloak…` and the callback is left as it was. Then add it by hand: Keycloak admin console → realm `strix` → Clients → `strix-console`, add `https://<your-domain>/auth/callback` to Valid redirect URIs and `https://<your-domain>` to Web origins, and save.
 
 A custom domain for Keycloak itself works the same way: add it on the Keycloak service, then redeploy Keycloak and Console so `KC_HOSTNAME` and the Console's `OIDC_ISSUER` use it. Everyone signs in again afterwards.
+
+## Updates
+
+Each release of Strix Console is a merge to the `main` branch of this repository, published as a [GitHub Release](https://github.com/ralphsomeday/strix-console/releases) with notes on what changed. The Console tells you when one is out: **Update available** under the version in the sidebar, and **What's new · How to update** in the Settings heading. It asks GitHub at most once a day and sends nothing about your deployment; set `UPDATE_CHECK_DISABLED=1` on the Console service to turn that off. If a workspace has Slack connected (Settings → Integrations), its channel also gets one message per release, with the steps below and links to the notes. For an email on each release, watch this repository on GitHub (Watch → Custom → Releases).
+
+Your deployment does not change by itself:
+
+1. Railway shows **New version of the upstream repo available** on each service built from this repository (Console, Worker, Keycloak, Bootstrap). **Check for updates** in a service's Settings → Source looks for one straight away.
+2. Click **Update** on each of those services. Update the **Worker** only when no assessment is running, because updating restarts it and stops the scan in progress.
+3. Read the release notes in the pull request for steps that need you, such as a redeploy after adding a custom domain.
+
+Auto deploy is not available on these services: they build from this repository, and only its owner can give Railway access to it. That is deliberate for a tool that runs scans: nothing changes until you choose.
+
+If you want every change to deploy on its own, **Eject** (Settings → Source → Upstream Repo) copies this repository into your own GitHub account, and you can then turn on auto deploy from your copy. After ejecting you no longer get update notices; you bring in new releases yourself by merging from this repository into your copy.

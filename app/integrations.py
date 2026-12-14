@@ -118,6 +118,17 @@ def slack_schedule_paused(name: str, reason: str, link: str) -> dict:
     return _message(f"⏸ {name} paused: {reason}", [], link, "Open Applications")
 
 
+def slack_release(latest: str, current: str, notes_url: str, how_to_url: str) -> dict:
+    """A newer Strix Console is out: what to click in Railway, and where the notes and steps are."""
+    text = f"🆕 Strix Console {latest} is available (this Console runs {current})"
+    lines = ["To update in Railway, click *Update* on each of the four services: Console, Worker, Keycloak and Bootstrap.",
+             "Update the Worker only when no assessment is running: updating restarts it and stops a scan in progress."]
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}},
+              {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}},
+              {"type": "context", "elements": [{"type": "mrkdwn", "text": f"<{notes_url}|What's new> · <{how_to_url}|How to update>"}]}]
+    return {"text": text, "blocks": blocks}
+
+
 def verify_linear(raw: bytes, signature, secret: str, now_ms: int):
     """The parsed webhook body when the HMAC matches and it was sent within the last minute; otherwise None."""
     if not signature or not secret:
