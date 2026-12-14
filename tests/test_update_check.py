@@ -37,8 +37,18 @@ async def main():
         s = await u.update_status()
         assert s['available'] and s['current'] == '0.18.0' and s['latest'] == '0.18.1', s
         assert s['notes_url'] == release['html_url'] and s['how_to_url'].endswith('deploy/railway/README.md#updates'), s
-        # Cached: a second look within the day asks GitHub nothing.
+        # Cached: a second look within 6 hours asks GitHub nothing.
         assert (await u.update_status()) == s and len(seen) == 1
+
+    # 0.18.2: a release published after a check shows up within 6 hours, not a day: the answer is cached 6 hours.
+    fresh(); seen = []
+    with serve(httpx.Response(200, json={**release, 'tag_name': 'v0.18.0'}), seen), patch('app.updates.time.time', return_value=1000.0):
+        assert not (await u.update_status())['available'] and len(seen) == 1
+    with serve(httpx.Response(200, json=release), seen):
+        with patch('app.updates.time.time', return_value=1000.0 + 6 * 3600 - 60):
+            assert not (await u.update_status())['available'] and len(seen) == 1, 'still cached just before 6 hours'
+        with patch('app.updates.time.time', return_value=1000.0 + 6 * 3600 + 1):
+            assert (await u.update_status())['latest'] == '0.18.1' and len(seen) == 2, 'asked again after 6 hours'
 
     # The same or an older version is not an update; numbers compare as numbers (0.9.0 < 0.18.0).
     for tag in ('v0.18.0', 'v0.17.9', 'v0.9.0'):
@@ -78,7 +88,7 @@ async def main():
     # The running version is read from VERSION, the file the image ships.
     assert u.read_version() == (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
     await endpoint(release)
-    print('Passed: newer stable release offered, cached a day, failures quiet, check can be turned off, signed-in only.')
+    print('Passed: newer stable release offered, cached 6 hours, failures quiet, check can be turned off, signed-in only.')
 
 
 async def endpoint(release):

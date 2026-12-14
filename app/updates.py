@@ -1,4 +1,4 @@
-"""Is a newer Strix Console release out? Reads this repository's latest GitHub Release, at most once a day.
+"""Is a newer Strix Console release out? Reads this repository's latest GitHub Release, at most every 6 hours.
 
 The request carries no credentials and nothing about the deployment. UPDATE_CHECK_DISABLED=1 turns it off.
 """
@@ -9,7 +9,7 @@ import httpx
 REPO = "ralphsomeday/strix-console"
 RELEASES = f"https://github.com/{REPO}/releases"
 HOW_TO = f"https://github.com/{REPO}/blob/main/deploy/railway/README.md#updates"
-DAY, RETRY = 86400, 3600
+FRESH, RETRY = 6 * 3600, 3600  # a new release shows up the same day; 4 anonymous calls a day at most
 _cache = None
 _checked = 0
 _lock = asyncio.Lock()
@@ -41,7 +41,7 @@ async def update_status():
     if os.environ.get("UPDATE_CHECK_DISABLED") == "1":
         return {**_status(), "disabled": True}
     async with _lock:
-        if _checked and time.time() - _checked < (DAY if _cache else RETRY):
+        if _checked and time.time() - _checked < (FRESH if _cache else RETRY):
             return _cache or _status()
         _checked = time.time()
         try:
