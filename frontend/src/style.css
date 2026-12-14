@@ -513,6 +513,8 @@ body:has(.copilot-slot.open) .modal-backdrop{padding-right:min(440px,calc(100vw 
 .live-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;align-items:stretch}
 .live-meters>.budget-bar{margin:0;min-width:0}
 .live-meters .budget-figures{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 0.18.3: Budget has a button and Steps does not; both lines take the button height so their text lines up. */
+.live-meters .budget-line{min-height:32px}.live-meters .budget-raise{min-height:32px;box-sizing:border-box}
 .persona-groups{display:flex;flex-direction:column;gap:28px}
 .persona-group-head{display:flex;align-items:center;gap:10px;margin:0 0 12px}
 .persona-group-head h2{font-size:13px;font-weight:550;margin:0}

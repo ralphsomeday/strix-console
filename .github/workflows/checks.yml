@@ -62,6 +62,7 @@ jobs:
       - run: python tests/test_overview_ui.py
       - run: python tests/test_report_pdf_fonts.py
       - run: python tests/test_report_pdf_layout.py
+      - run: python tests/test_live_meters_ui.py
       - run: python tests/test_service_databases.py
       - run: python tests/test_worker_reads.py
       - run: python tests/test_ui_polish.py
