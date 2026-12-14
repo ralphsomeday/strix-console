@@ -255,6 +255,11 @@ WEB_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS integration_outbox_due ON integration_outbox (done_at, next_try);
     ALTER TABLE findings ADD COLUMN IF NOT EXISTS confirmed_job TEXT;
     """,
+    # v15: each new Strix Console release is posted once per workspace's Slack.
+    """
+    CREATE TABLE IF NOT EXISTS release_notices (version TEXT NOT NULL, workspace_id TEXT NOT NULL, at DOUBLE PRECISION,
+        PRIMARY KEY (version, workspace_id));
+    """,
 ]
 
 

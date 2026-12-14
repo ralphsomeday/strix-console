@@ -357,7 +357,7 @@ def create_app():
                         await app.state.run_due_schedules()
                     except Exception:
                         logging.getLogger("strix.schedules").exception("Schedule tick failed")
-                    for step in (app.state.notice_runs, app.state.deliver_outbox):  # Slack and Linear
+                    for step in (app.state.notice_runs, app.state.notice_release, app.state.deliver_outbox):  # Slack and Linear
                         try:
                             await step()
                         except Exception:
@@ -2229,6 +2229,19 @@ def create_app():
             return "it reached the budget"
         return None
 
+    async def notice_release(now=None):
+        """Queue one Slack message per workspace with Slack connected when a newer Strix Console release is out.
+        Claimed in release_notices, so each version is posted once per workspace, whatever the number of Console copies."""
+        st = await update_status()
+        if not st.get("available"):
+            return
+        now = time.time() if now is None else now
+        with database() as c:
+            for r in c.execute("SELECT workspace_id FROM integrations WHERE kind='slack' AND enabled AND sealed IS NOT NULL").fetchall():
+                if c.execute("INSERT INTO release_notices VALUES (?,?,?) ON CONFLICT DO NOTHING RETURNING version",
+                             (st["latest"], r["workspace_id"], now)).fetchone():
+                    enqueue(c, r["workspace_id"], "slack", "release", {k: st[k] for k in ("latest", "current", "notes_url", "how_to_url")})
+
     async def notice_runs(now=None):
         """Announce each finished run once per connected integration (claimed in run_notices, so several Console copies
         never announce it twice). Runs from before an integration was connected are never announced."""
@@ -2345,6 +2358,8 @@ def create_app():
 
     def slack_message(row):
         p, event = row["payload"], row["event"]
+        if event == "release":
+            return integrations.slack_release(p["latest"], p["current"], p["notes_url"], p["how_to_url"])
         if event == "schedule_paused":
             return integrations.slack_schedule_paused(p["name"], p["reason"], p["link"])
         if event == "run_quiet":
@@ -2452,6 +2467,7 @@ def create_app():
         return delivered
 
     app.state.notice_runs = notice_runs
+    app.state.notice_release = notice_release
     app.state.deliver_outbox = deliver_outbox
 
     MOVE = {"fixed": ("done", "Marked fixed in Strix by {who}"), "accepted": ("canceled", "Accepted as a risk in Strix by {who}"),

@@ -139,7 +139,9 @@ Don't add a framework, state library, CSS framework or database to solve one pro
   integration's queue goes out in order: an older row that is waiting or failing holds back the younger ones.
   The Console records the issue state it sent only after Linear accepted it (`pending_state_type` until then), so
   its echo is recognised and a failed move never makes a later move inside a group look like a reopen. A run is
-  announced once per integration (`run_notices`), and only runs started after the integration was connected.
+  announced once per integration (`run_notices`), and only runs started after the integration was connected. A new
+  Strix Console release is posted once per workspace's Slack (`release_notices`), also to a Slack connected later
+  (`test_release_slack`).
 - **Deleting a parent never trips a child's foreign key.** When a child row must not vanish silently (a schedule under
   an environment), the parent's delete checks for it and answers 409 with what to do, at every level that cascades
   (application and environment), instead of a 500.
