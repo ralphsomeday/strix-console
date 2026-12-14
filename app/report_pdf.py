@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fpdf import FPDF
-from fpdf.fonts import TextStyle
+from fpdf.fonts import FontFace, TextStyle
 from markdown_it import MarkdownIt
 
 FONT_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",)
@@ -85,7 +85,52 @@ _STYLES = {
     "h3": TextStyle(color=_INK, font_size_pt=12.5, t_margin=7, b_margin=0.2),
     "h4": TextStyle(color=_MUTED, font_size_pt=10.5, t_margin=4, b_margin=0.15),
     "blockquote": TextStyle(color=(138, 74, 0), t_margin=2, b_margin=2),
+    # Inline code reads as code, like Slack's: its own colour (fpdf2 draws no shade behind inline text). The family
+    # is set per render.
+    "code": FontFace(color=(176, 34, 74)),
 }
+_CODE_BG, _CODE_RULE, _CODE_INK = (246, 248, 250), (221, 225, 230), (36, 41, 47)
+_CODE_BLOCK = re.compile(r'<pre><code(?: class="[^"]*")?>(.*?)</code></pre>\n?', re.S)
+
+
+def _code_lines(text: str, width: float, char_w: float) -> list[str]:
+    """Hard-wrap code to the box: a line that runs past the edge continues on the next line, nothing is cut."""
+    per_line = max(20, int(width / char_w))
+    out = []
+    for line in text.expandtabs(4).rstrip("\n").split("\n"):
+        out.extend([line[i:i + per_line] for i in range(0, len(line), per_line)] or [""])
+    return out
+
+
+def _code_block(pdf: FPDF, text: str, mono: str) -> None:
+    """A code block as a shaded, bordered box (like a Slack code block). A block taller than the room left on the
+    page continues on the next page in a box of its own."""
+    pad, size, gap = 3.0, 8.5, 3.0
+    pdf.set_font(mono, size=size)
+    line_h = size * 0.3528 * 1.35
+    lines = _code_lines(text, pdf.epw - 2 * pad, pdf.get_string_width("M"))
+    pdf.ln(gap)
+    while lines:
+        bottom = pdf.h - pdf.b_margin
+        room = int((bottom - pdf.y - 2 * pad) // line_h)
+        if room < min(3, len(lines)):
+            pdf.add_page()
+            continue
+        chunk, lines = lines[:room], lines[room:]
+        top = pdf.y
+        pdf.set_fill_color(*_CODE_BG)
+        pdf.set_draw_color(*_CODE_RULE)
+        pdf.rect(pdf.l_margin, top, pdf.epw, len(chunk) * line_h + 2 * pad, style="DF", round_corners=True, corner_radius=1.5)
+        pdf.set_text_color(*_CODE_INK)
+        pdf.set_xy(pdf.l_margin + pad, top + pad)
+        for line in chunk:
+            pdf.set_x(pdf.l_margin + pad)
+            pdf.cell(pdf.epw - 2 * pad, line_h, line, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_y(top + len(chunk) * line_h + 2 * pad)
+        if lines:
+            pdf.add_page()
+    pdf.ln(gap + 1)
+    pdf.set_draw_color(214, 219, 224)  # table rules again
 
 
 def _no_images(src: str) -> str:
@@ -142,6 +187,7 @@ class _ReportPDF(FPDF):
         self.cell(self.epw, 5, self.running_title, align="L")
         self.set_draw_color(220, 224, 228)
         self.line(self.l_margin, 13.5, self.w - self.r_margin, 13.5)
+        self.set_y(self.t_margin)  # body text starts below the header, not on top of it
 
     def footer(self):
         self.set_y(-12)
@@ -179,9 +225,24 @@ def render_pdf(report: str, job: dict, summary: dict | None = None) -> bytes:
     pdf.set_draw_color(214, 219, 224)  # table rules: light gray, not black
     pdf.set_line_width(0.2)
     pdf.set_font(family, size=10)
+    styles = {**_STYLES, "code": _STYLES["code"].replace(family=mono), "pre": TextStyle(font_family=mono)}
+
     def html_out(text: str) -> None:
-        pdf.write_html(_clean(text, bool(font)), font_family=family, pre_code_font=mono, image_map=_no_images,
-                       li_prefix_color=(110, 120, 128), tag_styles=_STYLES, table_line_separators=True, ul_bullet_char="disc" if font else "-")
+        # Code blocks are drawn as boxes of their own; the text around them goes through fpdf2's HTML renderer.
+        at = 0
+        for m in _CODE_BLOCK.finditer(text):
+            if text[at:m.start()].strip():
+                write(text[at:m.start()])
+            _code_block(pdf, _clean(html.unescape(m.group(1)), bool(font)), mono)
+            pdf.set_font(family, size=10)
+            pdf.set_text_color(0)
+            at = m.end()
+        if text[at:].strip():
+            write(text[at:])
+
+    def write(text: str) -> None:
+        pdf.write_html(_clean(text, bool(font)), font_family=family, image_map=_no_images, li_prefix_color=(110, 120, 128),
+                       tag_styles=styles, table_line_separators=True, ul_bullet_char="disc" if font else "-")
     pdf.set_title(_clean(f"Strix assessment - {job.get('target', '')}", bool(font)))
     pdf.set_creator("Strix Console")
     pdf.add_page()
