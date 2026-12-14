@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.18.1** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.18.2** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -188,7 +188,7 @@ Clean up only the exact recorded local test processes and the `rg-strix-ui-1212`
 
 ## Railway deployment and credentials
 
-See `deploy/railway/README.md` for service layout, first-login credentials, required references and how to put the Console on a custom domain (0.17.4: add the domain, redeploy Console and Keycloak; Keycloak updates the sign-in callback itself). New releases are announced in the Console (0.18.0): under the version in the sidebar and in the Settings heading, with what is new and how to update; workspaces with Slack connected also get one message per release in their channel. The Console asks GitHub for this repository's latest release at most once a day and sends nothing about your deployment; set `UPDATE_CHECK_DISABLED=1` on the Console to turn the check off. For email, watch this repository on GitHub for releases (Watch → Custom → Releases). Keep `SESSION_SECRET`, `SETTINGS_ENCRYPTION_KEY`, `PERSONA_SECRET`, database secrets and worker tokens stable across deployments. Back up the encryption key separately with database recovery material; changing it without migration makes saved provider keys unreadable.
+See `deploy/railway/README.md` for service layout, first-login credentials, required references and how to put the Console on a custom domain (0.17.4: add the domain, redeploy Console and Keycloak; Keycloak updates the sign-in callback itself). New releases are announced in the Console (0.18.0): under the version in the sidebar and in the Settings heading, with what is new and how to update; workspaces with Slack connected also get one message per release in their channel. The Console asks GitHub for this repository's latest release at most every 6 hours and sends nothing about your deployment; set `UPDATE_CHECK_DISABLED=1` on the Console to turn the check off. For email, watch this repository on GitHub for releases (Watch → Custom → Releases). Keep `SESSION_SECRET`, `SETTINGS_ENCRYPTION_KEY`, `PERSONA_SECRET`, database secrets and worker tokens stable across deployments. Back up the encryption key separately with database recovery material; changing it without migration makes saved provider keys unreadable.
 
 The current authenticated preview serves its compiled frontend and API on one origin. The frontend is static-build compatible; splitting it into a free Railway Website requires a separately validated cookie/CORS topology. Do not claim that migration is already complete. See `deploy/STATIC-HOSTING.md`.
 

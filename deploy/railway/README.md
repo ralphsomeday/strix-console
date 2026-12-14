@@ -31,7 +31,7 @@ A custom domain for Keycloak itself works the same way: add it on the Keycloak s
 
 ## Updates
 
-Each release of Strix Console is a merge to the `main` branch of this repository, published as a [GitHub Release](https://github.com/ralphsomeday/strix-console/releases) with notes on what changed. The Console tells you when one is out: **Update available** under the version in the sidebar, and **What's new · How to update** in the Settings heading. It asks GitHub at most once a day and sends nothing about your deployment; set `UPDATE_CHECK_DISABLED=1` on the Console service to turn that off. If a workspace has Slack connected (Settings → Integrations), its channel also gets one message per release, with the steps below and links to the notes. For an email on each release, watch this repository on GitHub (Watch → Custom → Releases).
+Each release of Strix Console is a merge to the `main` branch of this repository, published as a [GitHub Release](https://github.com/ralphsomeday/strix-console/releases) with notes on what changed. The Console tells you when one is out: **Update available** under the version in the sidebar, and **What's new · How to update** in the Settings heading. It asks GitHub at most every 6 hours and sends nothing about your deployment; set `UPDATE_CHECK_DISABLED=1` on the Console service to turn that off. If a workspace has Slack connected (Settings → Integrations), its channel also gets one message per release, with the steps below and links to the notes. For an email on each release, watch this repository on GitHub (Watch → Custom → Releases).
 
 Your deployment does not change by itself:
 
