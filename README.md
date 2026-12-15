@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.20.3** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.21.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -48,6 +48,7 @@ An independent private-team interface for authorized Strix assessments, with Key
   beside Accepted risk, and "Highest open findings" lists the five most severe open findings.
 - **Step through findings (0.14.11):** a finding opened from Findings or from an assessment has previous/next arrows (and the ←/→ keys) to move through the list without closing it.
 - **Copilot knows the page you are on (0.14.10):** on an assessment it sees its status, budget, time limit, steps per agent, live progress and findings; on Findings it sees the list and the finding you opened. It can open pages for you and propose that page's actions (raise the budget, stop the assessment, change a finding's status) as a card you click.
+- **Where each assessment came from (0.21.0):** every assessment shows whether it was started by hand, by a schedule or from CI. Filter the Assessments list by source (All, Manual, Scheduled, CI, with counts) or group it by source; the address keeps the view, so a refresh or a shared link shows the same list.
 - **Your coding agent's reply, recorded in one click (0.20.0):** an assessment's findings carry the IDs its reports use (F-1, F-2 ...). Give a coding agent the report for an AI agent and the prompt from **Copy prompt for your coding agent**; paste its reply (`F-3 | fixed | what changed`) into Copilot on the assessment, and it proposes every finding's status and note in one card that you apply with one click.
 - **Copilot answers read like a document (0.17.1):** tables, bold, lists, code and links in an answer are shown formatted instead of as raw Markdown symbols.
 - **Copilot works inside dialogs:** with a plan, environment or persona dialog open, Copilot opens beside it and can fill every field, including a plan's skills.

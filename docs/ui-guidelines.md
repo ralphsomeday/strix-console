@@ -172,3 +172,5 @@ industry's Cumulative Layout Shift rule (Core Web Vitals) applied to every inter
 2. The same option exists everywhere it can be chosen (New assessment and plans).
 3. Check it in the browser at desktop width and at 375 px: no horizontal overflow, nothing jumps, top edges line up.
 4. A static test pins the fix (`tests/test_ui_polish.py` collects these), and the full suite is green.
+
+- **A list's filter and grouping live in the address** (`?source=ci&group=source` on Assessments), so a refresh, a shared link or Back keeps the view; defaults stay out of the address. Filters are `filter-chip`s with their counts; a filter that matches nothing says so in one line, never an empty table. Select all picks only the rows shown (`test_assessment_source`).
