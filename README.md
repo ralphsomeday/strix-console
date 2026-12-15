@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.19.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.19.1** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 

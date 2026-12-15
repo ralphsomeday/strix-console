@@ -110,6 +110,8 @@ Rules every screen follows. Check new and changed forms against them before a re
 
 ## Detail dialogs opened from a list
 
+- **A list never moves under the operator.** Saving a status or a note keeps every row where it was, so the next item is still next. A server-side sort always ends in a unique tie-break (`…, f.title, f.id`); rows of one run share `last_seen`, and Postgres returns ties in any order, which moves a row after an update (`test_finding_refs`).
+- **Findings carry their report ID.** An assessment's findings show the ID its reports use (`F-3`) on each row and in the dialog title, and are listed in report order, so an agent's "F-3 fixed" leads straight to the right finding (`report_refs`).
 - A detail dialog opened from a list (a finding from Findings or from an assessment) steps to the previous and next item
   of that list with arrow buttons and "n of N" in its header, and with the Left/Right keys unless the focus is in a field.
 - While the next item loads the dialog shows a skeleton, never the previous item's content, so nothing is saved to the

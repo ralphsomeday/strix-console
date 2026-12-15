@@ -120,6 +120,11 @@ def _items(tracked: list[dict], details: list[dict] | None) -> list[dict]:
     return items
 
 
+def report_refs(tracked: list[dict]) -> dict[str, str]:
+    """The report ID (F-1, F-2 ...) of each tracked finding of a run, numbered exactly as compose() numbers them."""
+    return {str(f["id"]): f"F-{n}" for n, f in enumerate(_items(tracked, None), 1) if f.get("id")}
+
+
 def _finding(n: int, f: dict, wrap: int) -> str:
     sev = _sev(f.get("severity")).capitalize()
     where = _where(f)

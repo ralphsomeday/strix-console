@@ -4,7 +4,7 @@ import pathlib
 R=pathlib.Path(__file__).resolve().parents[1]
 src=(R/'frontend'/'src'/'main.jsx').read_text()
 d=src[src.index('function FindingDetail('):src.index('\nfunction ',src.index('function FindingDetail(')+10)]
-assert 'function FindingDetail({id,ids,onNavigate,onClose,onChange})' in src
+assert 'function FindingDetail({id,ids,refs,onNavigate,onClose,onChange})' in src
 assert "aria-label=\"Previous finding\"" in d and "aria-label=\"Next finding\"" in d and ' of {ids.length}' in d
 assert "e.key==='ArrowLeft'" in d and "e.key==='ArrowRight'" in d and "closest?.('input,textarea,select,[contenteditable],.copilot-drawer')" in d,'arrows never steal typing'
 assert src.count('ids={(items||[]).map(x=>x.id)}')==2,'both lists pass their order'

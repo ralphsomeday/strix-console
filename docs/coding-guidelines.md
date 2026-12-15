@@ -166,3 +166,5 @@ Don't add a framework, state library, CSS framework or database to solve one pro
   draws no shade behind inline text, so inline code gets a colour only.
 
 - **Text from outside is cleaned on the server.** Release notes fetched from GitHub reach the page as plain markdown: the server strips HTML and images, keeps a link only when it points to `https://github.com/`, and caps the length (`clean_notes` in `app/updates.py`). The page renders them with the text-only `Markdown` component, never as HTML.
+
+- **Every ORDER BY ends in a unique column.** Without one, Postgres may return tied rows in a different order after any update, so a list jumps when a row is saved (0.19.1: findings of one run share `last_seen`).
