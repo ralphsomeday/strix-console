@@ -71,7 +71,7 @@ asyncio.run(console())
 
 # The UI shows it on each row and in the dialog title, and Copilot knows it.
 main = (R / 'frontend/src/main.jsx').read_text()
-jf = re.search(r'function JobFindings\(.*?\n.*?\n', main, re.S).group(0)
+jf = main[main.index('function JobFindings('):main.index('\nfunction ', main.index('function JobFindings(') + 10)]
 assert '{x.ref&&<span className="finding-ref">{x.ref}</span>}' in jf, 'each row starts with its report ID'
 assert 'refs={Object.fromEntries((items||[]).map(x=>[x.id,x.ref]))}' in jf
 fd = main[main.index('function FindingDetail('):main.index('\nfunction', main.index('function FindingDetail(') + 10)]

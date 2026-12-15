@@ -49,7 +49,7 @@ const FILLS={fill_environment_form:'environment',fill_plan_form:'plan',fill_pers
 function PageActionCard({args}){const [state,setState]=useState(''),[result,setResult]=useState(''),[error,setError]=useState(''),action=pageAction(args.name),a=args.args||{};
  const go=async()=>{setState('running');setError('');try{const r=await action.run(a);setResult(typeof r==='string'?r:'Done.');setState('done')}catch(e){setError(e?.message||'That did not work.');setState('')}};
  return <div className="copilot-card page-action"><div className="copilot-card-head"><MousePointerClick size={14}/><b>{action?.label||args.name}</b></div>{args.why&&<p className="copilot-why">{args.why}</p>}
-  {Object.keys(a).length>0&&<dl className="persona-facts">{Object.entries(a).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
+  {action?.preview?action.preview(a):Object.keys(a).length>0&&<dl className="persona-facts">{Object.entries(a).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
   {error&&<p className="copilot-error">{error}</p>}
   <div className="copilot-actions">{!action?<span className="hint">Not available on this page any more.</span>:state==='done'?<span className="hint"><Check size={12}/> {result}</span>:<button className="button primary pressable" disabled={!!state} onClick={go}>{state==='running'?<LoaderCircle className="spin" size={13}/>:<Check size={13}/>}{action.label}</button>}</div></div>}
 const BACKEND_LABEL={navigate_to:'Opened a page',workspace_overview:'Read the workspace',current_page:'Looked at this page',check_environment_draft:'Checked the draft'};

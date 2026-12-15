@@ -105,6 +105,7 @@ Rules every screen follows. Check new and changed forms against them before a re
   as live progress) and which actions it offers (`useCopilotActions`). Limits shown on screen (steps, budget, time) are in
   that data, so Copilot never says it can't see them. A dialog registers with `{overlay:true}` so it wins over the page
   beneath, whatever order React mounts them in.
+- Page-level actions add up: an assessment offers its own actions and its findings list's together; an open dialog's actions replace them. A card for many items (an agent's reply about 12 findings) shows a readable table (`preview`), never raw JSON, and applies them with one click (`test_copilot_agent_reply`).
 - Copilot proposes a page action as a card; the operator's click runs it. Copilot only opens pages itself, and only
   `/app/` ones. A page that can open one item from a link takes `?open=<id>` (Findings).
 

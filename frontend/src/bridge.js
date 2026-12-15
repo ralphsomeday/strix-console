@@ -6,7 +6,8 @@ import {useEffect,useRef} from 'react';
 // views and actionSets are stacks: a dialog (a finding over the Findings list) adds its own on top while it is open.
 export const bridge={route:null,page:null,form:null,environments:[],views:[],details:{},actionSets:[],
   get view(){return top(this.views)||null},
-  get actions(){return top(this.actionSets)||[]}};
+  // 0.20.0: page-level action sets add up (an assessment's own and its findings list's); an open dialog takes over.
+  get actions(){const o=this.actionSets.filter(x=>x.overlay);return o.length?o[o.length-1]:this.actionSets.flat()}};
 // The newest overlay (a dialog) wins over any page view, whatever order React mounted them in.
 function top(list){const o=list.filter(x=>x.overlay);return (o.length?o:list)[(o.length?o:list).length-1]}
 
