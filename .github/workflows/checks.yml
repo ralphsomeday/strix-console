@@ -118,6 +118,7 @@ jobs:
       - run: python tests/test_whats_new_ui.py
       - run: python tests/test_finding_refs.py
       - run: python tests/test_copilot_agent_reply.py
+      - run: python tests/test_agent_updates_parse.py
       - run: python tests/test_favicon.py
       - run: python tests/test_release_slack.py
       - run: npm ci --no-audit --no-fund

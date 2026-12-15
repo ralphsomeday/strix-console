@@ -6,6 +6,7 @@ import {Link,useNavigate} from 'react-router-dom';
 import {HttpAgent} from '@ag-ui/client';
 import {ArrowUp,ArrowUpRight,Boxes,Check,LoaderCircle,MousePointerClick,PenLine,Play,Sparkles,Square,UserPlus,Wrench,X} from 'lucide-react';
 import {bridge,pageAction,pageState} from './bridge.js';
+import {actionArgs} from './action-args.js';
 import Markdown from './markdown-view.jsx';
 
 const TOOLS=[
@@ -46,12 +47,12 @@ const TOOLS=[
    required:['name','role','login_url','username','login_method']}}];
 const FRONTEND=new Set(TOOLS.map(t=>t.name));
 const FILLS={fill_environment_form:'environment',fill_plan_form:'plan',fill_persona_form:'persona'};
-function PageActionCard({args}){const [state,setState]=useState(''),[result,setResult]=useState(''),[error,setError]=useState(''),action=pageAction(args.name),a=args.args||{};
+function PageActionCard({args}){const [state,setState]=useState(''),[result,setResult]=useState(''),[error,setError]=useState(''),action=pageAction(args.name),a=actionArgs(args),empty=!!action?.empty?.(a);
  const go=async()=>{setState('running');setError('');try{const r=await action.run(a);setResult(typeof r==='string'?r:'Done.');setState('done')}catch(e){setError(e?.message||'That did not work.');setState('')}};
  return <div className="copilot-card page-action"><div className="copilot-card-head"><MousePointerClick size={14}/><b>{action?.label||args.name}</b></div>{args.why&&<p className="copilot-why">{args.why}</p>}
   {action?.preview?action.preview(a):Object.keys(a).length>0&&<dl className="persona-facts">{Object.entries(a).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
   {error&&<p className="copilot-error">{error}</p>}
-  <div className="copilot-actions">{!action?<span className="hint">Not available on this page any more.</span>:state==='done'?<span className="hint"><Check size={12}/> {result}</span>:<button className="button primary pressable" disabled={!!state} onClick={go}>{state==='running'?<LoaderCircle className="spin" size={13}/>:<Check size={13}/>}{action.label}</button>}</div></div>}
+  <div className="copilot-actions">{!action?<span className="hint">Not available on this page any more.</span>:state==='done'?<span className="hint"><Check size={12}/> {result}</span>:empty?<span className="hint">Nothing to apply: Copilot sent no item this action can read. Ask it again.</span>:<button className="button primary pressable" disabled={!!state} onClick={go}>{state==='running'?<LoaderCircle className="spin" size={13}/>:<Check size={13}/>}{action.label}</button>}</div></div>}
 const BACKEND_LABEL={navigate_to:'Opened a page',workspace_overview:'Read the workspace',current_page:'Looked at this page',check_environment_draft:'Checked the draft'};
 const STARTERS=['Can one customer see another customer’s orders? Plan a test on staging.','Set up weekly-ready environments for staging and production of my app.','What personas do I need to test seller versus customer permissions?'];
 const parse=s=>{try{return JSON.parse(s||'{}')}catch{return {}}};
@@ -115,5 +116,5 @@ export default function CopilotPanel({user,request,PersonaAvatar,money,onClose,w
   {busy&&<div className="copilot-msg assistant"><span className="hint"><LoaderCircle className="spin" size={12}/> Thinking…</span></div>}
  </div>
  {error&&<p className="copilot-error">{error} {/connection/.test(error)&&<Link to="/app/settings" onClick={onClose}>Open Settings</Link>}</p>}
- <form className="copilot-input" onSubmit={e=>{e.preventDefault();send(input)}}><div className="copilot-composer"><textarea ref={inputRef} value={input} rows={2} maxLength={4000} aria-label="Message the copilot" placeholder="e.g. Test whether a seller can edit another seller’s products, on staging" onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send(input)}}}/><div className="copilot-composer-foot">{conns.length>0?<select className="copilot-model" aria-label="Model connection for the copilot" value={connId} disabled={busy} onChange={e=>pickConn(e.target.value)}>{conns.map(c=><option key={c.id} value={c.id}>{c.name} · {c.model.replace(c.provider+'/','')}</option>)}</select>:<span/>}{busy?<button type="button" className="copilot-send stop pressable" onClick={stop} aria-label="Stop"><Square size={12}/></button>:<button className="copilot-send pressable" disabled={!input.trim()} aria-label="Send"><ArrowUp size={15}/></button>}</div></div></form>
+ <form className="copilot-input" onSubmit={e=>{e.preventDefault();send(input)}}><div className="copilot-composer"><textarea ref={inputRef} value={input} rows={2} maxLength={20000} aria-label="Message the copilot" placeholder="e.g. Test whether a seller can edit another seller’s products, on staging" onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send(input)}}}/><div className="copilot-composer-foot">{conns.length>0?<select className="copilot-model" aria-label="Model connection for the copilot" value={connId} disabled={busy} onChange={e=>pickConn(e.target.value)}>{conns.map(c=><option key={c.id} value={c.id}>{c.name} · {c.model.replace(c.provider+'/','')}</option>)}</select>:<span/>}{busy?<button type="button" className="copilot-send stop pressable" onClick={stop} aria-label="Stop"><Square size={12}/></button>:<button className="copilot-send pressable" disabled={!input.trim()} aria-label="Send"><ArrowUp size={15}/></button>}</div></div></form>
  </aside>}
