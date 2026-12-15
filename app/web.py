@@ -587,7 +587,7 @@ def create_app():
 
     @app.get("/api/updates")
     async def updates(request: Request):
-        """Whether a newer Strix Console release is out (checked against GitHub Releases at most once a day)."""
+        """Whether a newer Strix Console release is out, and what each newer release brings (GitHub Releases, at most every 6 hours)."""
         identity(request)
         return await update_status()
 

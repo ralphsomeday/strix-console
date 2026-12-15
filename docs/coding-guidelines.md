@@ -164,3 +164,5 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - Code blocks are not left to `write_html` (it gives them no box): `_code_block` draws each as a shaded, bordered box
   like a Slack code block, hard-wraps long lines and continues a long block in a new box on the next page. fpdf2
   draws no shade behind inline text, so inline code gets a colour only.
+
+- **Text from outside is cleaned on the server.** Release notes fetched from GitHub reach the page as plain markdown: the server strips HTML and images, keeps a link only when it points to `https://github.com/`, and caps the length (`clean_notes` in `app/updates.py`). The page renders them with the text-only `Markdown` component, never as HTML.
