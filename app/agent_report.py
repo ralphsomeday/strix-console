@@ -22,7 +22,10 @@ You are reading a security assessment of the application described above. Work t
 4. Add a regression test that fails before your fix and passes after it, then check "How to verify the fix".
 5. Leave findings marked Accepted risk or False positive alone unless you are asked to revisit them; their notes say why.
 6. Values such as [persona ... secret] were redacted from the scan; ask for test credentials rather than guessing them.
-7. Finish with one line per ID: fixed (with the commit), could not reproduce (with what you saw), or needs a decision.
+7. Finish with one line per ID you worked on, in this exact form, so the Console's Copilot can record it:
+   `F-3 | fixed | what you changed and where (commit or file)`. The status is one of fixed (you changed the code),
+   open (not fixed yet: say why, for example could not reproduce or needs a decision), accepted (a person accepted
+   the risk: say who) or false_positive (not a real issue: say why). Keep each note under 300 characters.
 """
 
 
@@ -118,6 +121,11 @@ def _items(tracked: list[dict], details: list[dict] | None) -> list[dict]:
             items.append(dict(d) | {"_detail": True})
     items.sort(key=lambda x: (SEVERITIES.index(_sev(x.get("severity"))), -float(x.get("cvss") or 0), str(x.get("title") or "")))
     return items
+
+
+def report_refs(tracked: list[dict]) -> dict[str, str]:
+    """The report ID (F-1, F-2 ...) of each tracked finding of a run, numbered exactly as compose() numbers them."""
+    return {str(f["id"]): f"F-{n}" for n, f in enumerate(_items(tracked, None), 1) if f.get("id")}
 
 
 def _finding(n: int, f: dict, wrap: int) -> str:

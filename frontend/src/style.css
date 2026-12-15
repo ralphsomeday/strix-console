@@ -631,3 +631,19 @@ button.graph-node:hover{border-color:#4a5562;background:#1d2127}.graph-node.sele
 .whats-new-how h3{margin:0 0 8px;font-size:15px}
 .whats-new-how ol{margin:0 0 12px;padding-left:20px;list-style:decimal outside}
 .app-version{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 0.19.1: a finding's ID in its assessment's reports (F-3), so an agent's "F-3 fixed" finds the right row. */
+.finding-ref{display:inline-block;font:600 12px/1 ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.finding-row.has-ref{grid-template-columns:44px 72px minmax(0,1fr) auto}
+h2 .finding-ref{font-size:14px;margin-right:8px;color:var(--accent)}
+@media(max-width:750px){.finding-row.has-ref{grid-template-columns:40px 62px minmax(0,1fr)}.finding-row.has-ref .finding-flags{grid-column:3}}
+
+/* 0.20.0: an agent's reply, previewed in the Copilot card before it is applied. */
+.agent-prompt{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.agent-updates{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+.agent-updates th{font:600 12px ui-monospace,SFMono-Regular,Consolas,monospace;text-align:left;vertical-align:top;padding:6px 8px 6px 0;white-space:nowrap}
+.agent-updates td{vertical-align:top;padding:6px 8px 6px 0;border-top:1px solid var(--border)}
+.agent-updates th{border-top:1px solid var(--border)}
+.agent-updates td b{display:block;font-weight:600}
+.agent-updates td small{display:block;color:var(--muted);margin-top:2px}
+.agent-updates tr.skip{opacity:.55}

@@ -37,7 +37,7 @@ from . import logos
 from .provider_options import azure_options
 from .model_guidance import guidance
 from .updates import update_status
-from .agent_report import compose, overview as report_overview
+from .agent_report import compose, report_refs, overview as report_overview
 from . import schedules
 from .report_pdf import render_pdf
 from .common import FingerprintInput, ScanInput, database, enforce_scope, max_agent_turns, max_scan_minutes, require_secret, session_idle_seconds, security_headers
@@ -1965,7 +1965,22 @@ def create_app():
                 where.append(column + "=?")
                 args.append(value)
         with database() as c:
-            return [dict(r) for r in c.execute(FINDING_SELECT + "WHERE " + " AND ".join(where) + f" ORDER BY {SEVERITY_ORDER}, f.last_seen DESC LIMIT 1000", args)]
+            return [dict(r) for r in c.execute(FINDING_SELECT + "WHERE " + " AND ".join(where) + f" ORDER BY {SEVERITY_ORDER}, f.last_seen DESC, f.title, f.id LIMIT 1000", args)]
+
+    def job_tracked(workspace_id, job_id):
+        """The tracked findings one assessment reported, as its reports list them (0.19.1: also numbers them in the UI)."""
+        tracked = []
+        with database() as c:
+            for r in c.execute(
+                    FINDING_SELECT.replace("SELECT f.*", "SELECT f.*, run.details->>'id' AS strix_id, p.display_name AS status_by_name")
+                    + "JOIN finding_occurrences run ON run.finding_id=f.id LEFT JOIN operator_profiles p ON p.subject=f.status_by "
+                    "WHERE f.workspace_id=? AND run.job_id=? ORDER BY " + SEVERITY_ORDER + ", f.title", (workspace_id, job_id)):
+                r = dict(r)
+                tracked.append({k: r.get(k) for k in ("id", "strix_id", "title", "severity", "status", "status_note", "status_at",
+                                                      "application", "environment", "endpoint", "method", "target", "cwe",
+                                                      "first_seen")}
+                               | {"times_seen": r.get("occurrences"), "status_by": r.get("status_by_name") or r.get("status_by"), "details": r.get("details") or {}})
+        return tracked
 
     @app.get("/api/findings")
     async def list_findings(request: Request, status: str = "", severity: str = "", application: str = "", environment: str = "", job: str = "",
@@ -1975,7 +1990,12 @@ def create_app():
         ws = current_workspace(request, user)
         wanted = [x for x in ids.split(",") if x][:200]
         rows = tracked_findings(ws["id"], None, status, severity, application, environment, job, wanted or None)
-        return [finding_view(r) for r in rows]
+        if not job:
+            return [finding_view(r) for r in rows]
+        # One assessment: each finding carries its ID in that assessment's reports, and the list follows the report order.
+        refs = report_refs(job_tracked(ws["id"], job))
+        views = [finding_view(r) | {"ref": refs.get(str(r["id"]))} for r in rows]
+        return sorted(views, key=lambda v: int(v["ref"][2:]) if v["ref"] else 10**6)
 
     @app.get("/api/overview")
     async def overview(request: Request):
@@ -2614,17 +2634,7 @@ def create_app():
             await sync_findings(user["subject"])
         except HTTPException:
             pass
-        with database() as c:
-            tracked = []
-            for r in c.execute(
-                    FINDING_SELECT.replace("SELECT f.*", "SELECT f.*, run.details->>'id' AS strix_id, p.display_name AS status_by_name")
-                    + "JOIN finding_occurrences run ON run.finding_id=f.id LEFT JOIN operator_profiles p ON p.subject=f.status_by "
-                    "WHERE f.workspace_id=? AND run.job_id=? ORDER BY " + SEVERITY_ORDER + ", f.title", (ws["id"], job_id)):
-                r = dict(r)
-                tracked.append({k: r.get(k) for k in ("id", "strix_id", "title", "severity", "status", "status_note", "status_at",
-                                                      "application", "environment", "endpoint", "method", "target", "cwe",
-                                                      "first_seen")}
-                               | {"times_seen": r.get("occurrences"), "status_by": r.get("status_by_name") or r.get("status_by"), "details": r.get("details") or {}})
+        tracked = job_tracked(ws["id"], job_id)
         try:
             details = (await worker("GET", "/jobs/" + job_id + "/findings-detail", user["subject"])).json().get("findings")
         except HTTPException:

@@ -105,11 +105,14 @@ Rules every screen follows. Check new and changed forms against them before a re
   as live progress) and which actions it offers (`useCopilotActions`). Limits shown on screen (steps, budget, time) are in
   that data, so Copilot never says it can't see them. A dialog registers with `{overlay:true}` so it wins over the page
   beneath, whatever order React mounts them in.
+- Page-level actions add up: an assessment offers its own actions and its findings list's together; an open dialog's actions replace them. A card for many items (an agent's reply about 12 findings) shows a readable table (`preview`), never raw JSON, and applies them with one click (`test_copilot_agent_reply`).
 - Copilot proposes a page action as a card; the operator's click runs it. Copilot only opens pages itself, and only
   `/app/` ones. A page that can open one item from a link takes `?open=<id>` (Findings).
 
 ## Detail dialogs opened from a list
 
+- **A list never moves under the operator.** Saving a status or a note keeps every row where it was, so the next item is still next. A server-side sort always ends in a unique tie-break (`…, f.title, f.id`); rows of one run share `last_seen`, and Postgres returns ties in any order, which moves a row after an update (`test_finding_refs`).
+- **Findings carry their report ID.** An assessment's findings show the ID its reports use (`F-3`) on each row and in the dialog title, and are listed in report order, so an agent's "F-3 fixed" leads straight to the right finding (`report_refs`).
 - A detail dialog opened from a list (a finding from Findings or from an assessment) steps to the previous and next item
   of that list with arrow buttons and "n of N" in its header, and with the Left/Right keys unless the focus is in a field.
 - While the next item loads the dialog shows a skeleton, never the previous item's content, so nothing is saved to the
