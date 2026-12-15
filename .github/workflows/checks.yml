@@ -120,6 +120,7 @@ jobs:
       - run: python tests/test_copilot_agent_reply.py
       - run: python tests/test_agent_updates_parse.py
       - run: python tests/test_copilot_tool_schemas.py
+      - run: python tests/test_assessment_source.py
       - run: python tests/test_favicon.py
       - run: python tests/test_release_slack.py
       - run: npm ci --no-audit --no-fund

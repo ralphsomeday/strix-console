@@ -5,7 +5,7 @@ src=(R/'frontend'/'src'/'main.jsx').read_text();css=(R/'frontend'/'src'/'style.c
 for s in ['function ScheduleList(','function ScheduleDialog(','function TriggerLine(',"'/api/schedules/'","'/token'",
           'Runs as you, on your default connection in this workspace',"Schedules can't use repository plans yet",'new since the last run',
           'Use the updated plan',"name:'turn_off_schedule'","name:'resume_schedule'","It won't be shown again",'Create CI token','Rotate token',
-          'Turn off CI trigger','Delete schedule','<TriggerLine job={job}/>','<TriggerLine job={j}/>',"useCopilotView('applications'",
+          'Turn off CI trigger','Delete schedule','<TriggerLine job={job}/>','<TriggerLine job={j} tagged/>',"useCopilotView('applications'",
           "params.get('ids')",'Show all open findings']:
     assert s in src,s
 assert 'Array.isArray(l)?l:[]' in src,'one odd answer never blanks the page'
