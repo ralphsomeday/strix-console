@@ -40,7 +40,7 @@ from .updates import update_status
 from .agent_report import compose, overview as report_overview
 from . import schedules
 from .report_pdf import render_pdf
-from .common import FingerprintInput, ScanInput, database, enforce_scope, max_agent_turns, max_scan_minutes, require_secret, security_headers
+from .common import FingerprintInput, ScanInput, database, enforce_scope, max_agent_turns, max_scan_minutes, require_secret, session_idle_seconds, security_headers
 from .migrations import WEB_MIGRATIONS, apply
 
 PROVIDERS = {
@@ -371,7 +371,9 @@ def create_app():
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SessionMiddleware, secret_key=cookie_secret, session_cookie="strix_session",
-                       https_only=production, same_site="lax", max_age=900)
+                       https_only=production, same_site="lax", max_age=8 * 3600)
+    # The cookie lasts the eight-hour maximum: Starlette re-sends it only when the session changes, so a shorter max
+    # age ended every sign-in that long after signing in, however active. The server enforces the idle timeout.
     oauth = OAuth()
     oauth.register("keycloak", client_id=os.environ["OIDC_CLIENT_ID"],
                    client_secret=os.environ["OIDC_CLIENT_SECRET"],
@@ -420,7 +422,7 @@ def create_app():
             if row is not None:
                 # Extend active sessions within the original eight-hour absolute deadline.
                 absolute = deadline["expires"] if deadline else row["expires"]
-                c.execute("UPDATE sessions SET expires=? WHERE sid=?", (min(current + 900, absolute), sid))
+                c.execute("UPDATE sessions SET expires=? WHERE sid=?", (min(current + session_idle_seconds(), absolute), sid))
         if row is None:
             raise HTTPException(401, "Your session has expired. Sign in again to continue")
         if mutate:
@@ -562,7 +564,7 @@ def create_app():
         sid, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with database() as c:
             c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
-            c.execute("INSERT INTO sessions VALUES (?,?,?,?)", (sid, user["sub"], csrf, time.time() + 900))
+            c.execute("INSERT INTO sessions VALUES (?,?,?,?)", (sid, user["sub"], csrf, time.time() + session_idle_seconds()))
             c.execute("INSERT INTO session_deadlines VALUES (?,?)", (sid, time.time() + 8 * 3600))
             record_sign_in(c, user["sub"], str(user.get("name") or user.get("preferred_username") or "Operator")[:100])
         destination = request.session.get("return_to", "/app")

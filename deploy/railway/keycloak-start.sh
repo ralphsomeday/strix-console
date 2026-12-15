@@ -17,7 +17,8 @@ esac
 
 # The realm import sets the Console's callback only at first start. Point the
 # strix-console client at the Console's current address on every start, so adding a
-# custom domain only needs a redeploy of Console and Keycloak.
+# custom domain only needs a redeploy of Console and Keycloak. The realm's idle timeout is
+# set the same way, from SESSION_IDLE_MINUTES.
 sync_console_client() {
   kcadm=${KCADM:-/opt/keycloak/bin/kcadm.sh}
   cfg=$(mktemp)
@@ -37,6 +38,16 @@ sync_console_client() {
     echo "Console sign-in set to $CONSOLE_URL." >&2
   else
     echo "Could not update the strix-console client; the Console callback was not changed." >&2
+  fi
+  # Sign-ins end after SESSION_IDLE_MINUTES without activity (default 60, kept to 15-120), as in the Console.
+  idle=${SESSION_IDLE_MINUTES:-60}
+  case "$idle" in ''|*[!0-9]*) idle=60 ;; esac
+  [ "$idle" -lt 15 ] && idle=15
+  [ "$idle" -gt 120 ] && idle=120
+  if "$kcadm" update realms/strix --config "$cfg" -s "ssoSessionIdleTimeout=$((idle * 60))" >/dev/null 2>&1; then
+    echo "Sign-ins end after $idle minutes without activity." >&2
+  else
+    echo "Could not update the sign-in idle timeout in Keycloak." >&2
   fi
   rm -f "$cfg"
 }

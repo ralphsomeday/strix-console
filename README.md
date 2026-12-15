@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.18.2** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.18.4** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -9,7 +9,7 @@ An independent private-team interface for authorized Strix assessments, with Key
 - Public landing page at `/`; authenticated application at `/app`.
 - Duplicate a prior assessment into an editable draft; authorization must be confirmed again and no scan launches automatically. Archive/restore preserves configuration, logs and reports; running assessments must be stopped before archiving.
 - Direct routes: `/app/new`, `/app/assessments/{id}`, `/app/settings?tab=llm`, `/app/settings?tab=installation`, `/app/settings?tab=integrations`.
-- OIDC authorization code flow with PKCE and Keycloak MFA. Login preserves application deep links. Server-side sessions enforce 15-minute inactivity and an eight-hour absolute maximum; rejected sessions initiate reauthentication.
+- OIDC authorization code flow with PKCE and Keycloak MFA. Login preserves application deep links. Server-side sessions end after 1 hour without activity (`SESSION_IDLE_MINUTES`, 15 to 120; Keycloak follows the same value) and after eight hours at most; rejected sessions initiate reauthentication.
 - UI-managed installation name and exact target allowlist. This is **one shared installation**, not isolated customer workspaces. Scan history and LLM connections are per operator; installation name and allowed targets are shared.
 - Per-operator LLM connections: OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot and Azure OpenAI custom deployments. Keys are encrypted with Fernet in PostgreSQL using `SETTINGS_ENCRYPTION_KEY`; keys are not returned to the frontend or saved in browser storage.
 - Settings saves remain in place; a bounded searchable model combobox supports pointer and keyboard selection.
@@ -214,6 +214,7 @@ For authorized tests, inspect the target firewall logs, scope any exception to t
 | `MAX_TOTAL_RUNNING_BUDGET` | 50 | Combined budget of all running scans, in USD. A queued scan waits ("Waiting for budget room") until it fits. Empty means no combined cap. |
 | `MAX_AGENT_TURNS` | 500 | Most steps one agent may take (up to 5,000). Strix's own default is 500; budget and time limit still end the scan. |
 | `MAX_QUEUED_SCANS` | 5 | Queued plus running scans allowed at once; more are refused with 429. |
+| `SESSION_IDLE_MINUTES` | 60 | A sign-in ends after this many minutes without activity (15 to 120); eight hours is the maximum whatever this is. Set it on Console and Keycloak (or reference the Console value from Keycloak): Keycloak applies it on every start. |
 
 Worst-case model spend at any moment is `min(MAX_TOTAL_RUNNING_BUDGET, replicas × MAX_CONCURRENT_SCANS × MAX_SCAN_BUDGET_USD)`. A running scan's budget can be raised from its details page, up to the operator's ceiling and within the combined cap; at its limit the scan still winds down and writes its report.
 

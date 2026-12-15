@@ -7,7 +7,7 @@
   "failureFactor": 5,
   "sslRequired": "all",
   "accessTokenLifespan": 300,
-  "ssoSessionIdleTimeout": 900,
+  "ssoSessionIdleTimeout": 3600,
   "groups": [
     {
       "name": "strix-operators"

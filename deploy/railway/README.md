@@ -16,6 +16,10 @@ The owner preview uses the same pinned official Keycloak image directly after it
 
 Console additionally requires a generated `SETTINGS_ENCRYPTION_KEY` of at least 32 random characters. LLM keys entered through the UI are encrypted in PostgreSQL and separate per operator. The variable is a server-side storage-encryption secret, not an LLM provider key.
 
+## Sign-in length
+
+A sign-in ends after 1 hour without activity, and after eight hours at most. To change the idle time, set `SESSION_IDLE_MINUTES` (15 to 120) on **Console** and on **Keycloak** (for example `${{Console.SESSION_IDLE_MINUTES}}` on Keycloak), then redeploy both. On every start Keycloak sets its own idle timeout to the same value; its log shows `Sign-ins end after 60 minutes without activity.` It uses the same temporary administrator as the custom-domain step below.
+
 ## Custom domain
 
 To serve the Console on your own domain (for example `strix.example.com`):

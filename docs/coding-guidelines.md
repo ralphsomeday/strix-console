@@ -64,6 +64,10 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 
 - **Secrets never leave the server.** LLM keys and persona passwords are encrypted with Fernet in Postgres (`SETTINGS_ENCRYPTION_KEY`), sent to the Worker over private networking as a root-only envelope, and deleted after launch. Never return them to the browser, log them, or put them in URLs.
 - **No secret in the repo or the template.** No LLM key, no default password; secrets are generated locally and never printed.
+- **The server decides when a sign-in ends.** Starlette re-sends the session cookie only when the session changes, so
+  the cookie's max age is the eight-hour maximum, never the idle timeout (a 15-minute max age ended every sign-in 15
+  minutes after signing in). Idle expiry is `session_idle_seconds()` in the `sessions` table, and Keycloak's
+  `ssoSessionIdleTimeout` follows the same `SESSION_IDLE_MINUTES` (`test_session_idle`).
 - **State changes need a session and the CSRF token** (`identity(request, True)` + `X-CSRF-Token`). Reads need a session.
 - **Authorization on every object.** Look things up by id *and* owner or workspace; a guessed id from another operator or workspace gets 404 (see the Copilot connection header test).
 - **Calls home are anonymous, rare and optional.** A check the Console makes on its own (latest release, model guidance) sends no credentials, cookies or deployment details, caches its answer (6 hours for releases, so a release shows up the same day), stays quiet when the remote is down, and can be turned off with a variable (`UPDATE_CHECK_DISABLED=1`). Links taken from the answer are only passed on if they point where expected (`test_update_check`).

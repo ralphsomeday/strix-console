@@ -45,6 +45,7 @@ Rules every screen follows. Check new and changed forms against them before a re
 - **One label style.** Every field label and group legend in a form uses the same size, weight and colour (12px, 450, `#c6cfd8`).
 - **One baseline.** A count, badge or note next to a label ("3 of 3", "Optional") sits on the label's text baseline (`display:flex;align-items:baseline`), never floated or nudged with margins. Text in a row (icon + label + meta) is vertically centred on one line.
 - **Sections never touch.** Sibling panels and sections on a page keep 24px between them (the rule lives at the end of `frontend/src/style.css`). A panel heading keeps 20px before its first field.
+- **Cards side by side line up their text.** When one card's line holds a button and its neighbour's does not (Budget with Raise budget, Steps without), give both lines the button's height so their text centres at the same level (`.live-meters .budget-line{min-height:32px}`, `test_live_meters_ui`). Check it by comparing the text centres in the browser.
 - **Card footers** align their left text and right actions on one centre line (`align-items:center`, no stray margins on children).
 
 - **Side-by-side panels share one top edge.** A rule meant for stacked panels (such as `.panel+.panel{margin-top}`) must not apply inside a row or grid: reset it for the layout's children. Check it in the browser by comparing the panels' top edges, not by eye.
