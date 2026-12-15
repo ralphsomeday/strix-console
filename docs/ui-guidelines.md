@@ -105,7 +105,7 @@ Rules every screen follows. Check new and changed forms against them before a re
   as live progress) and which actions it offers (`useCopilotActions`). Limits shown on screen (steps, budget, time) are in
   that data, so Copilot never says it can't see them. A dialog registers with `{overlay:true}` so it wins over the page
   beneath, whatever order React mounts them in.
-- A page action reads its arguments in every shape a model sends (inside or beside `args`, JSON text, a list or a map by ID) through `action-args.js`, and a card with nothing it can read says so and has no button: never "Updated 0" (`test_agent_updates_parse`). The Copilot box takes 20,000 characters, enough for an agent's reply about a dozen findings.
+- A page action reads its arguments in every shape a model sends through `action-args.js`: it finds report IDs and statuses by value, under any key name and at any depth (a real model sent "verdicts" with `finding_id` and `verdict`), never by fixed key names. A card with nothing it can read says so, has no button and shows **What Copilot sent**: never "Updated 0" (`test_agent_updates_parse`). The Copilot box takes 20,000 characters, enough for an agent's reply about a dozen findings.
 - Page-level actions add up: an assessment offers its own actions and its findings list's together; an open dialog's actions replace them. A card for many items (an agent's reply about 12 findings) shows a readable table (`preview`), never raw JSON, and applies them with one click (`test_copilot_agent_reply`).
 - Copilot proposes a page action as a card; the operator's click runs it. Copilot only opens pages itself, and only
   `/app/` ones. A page that can open one item from a link takes `?open=<id>` (Findings).

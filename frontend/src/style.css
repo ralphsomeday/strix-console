@@ -647,3 +647,5 @@ h2 .finding-ref{font-size:14px;margin-right:8px;color:var(--accent)}
 .agent-updates td b{display:block;font-weight:600}
 .agent-updates td small{display:block;color:var(--muted);margin-top:2px}
 .agent-updates tr.skip{opacity:.55}
+
+.sent-args{margin-top:8px}.sent-args summary{cursor:pointer;color:var(--muted)}.sent-args pre{min-height:0;max-height:240px;overflow:auto;white-space:pre-wrap;font-size:11px;margin-top:6px}

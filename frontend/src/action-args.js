@@ -42,21 +42,56 @@ function fromText(text) {
   return out;
 }
 
-// The finding updates in an action's arguments, as [{id:'F-3', status:'fixed', note:'...'}]. Only entries with a report
-// ID and a status are kept.
+// The finding updates in an action's arguments, as [{id:'F-3', status:'fixed', note:'...'}]. Models name things their own
+// way ("verdicts", finding_id, verdict, a map by ID, lines of text), so F-IDs and statuses are found by value, under any
+// key, at any depth. Only entries with a report ID and a status are kept; a later entry for the same ID wins.
+const ID_KEY = /^(id|ref|report_?id|finding(_?id)?|key)$/i;
+const STATUS_KEY = /status|verdict|outcome|state|decision|result|resolution/i;
+const NOTE_KEY = /note|reason|comment|detail|summary|explanation|why|text|description|message/i;
+
+function fromObject(o, id) {
+  let status = '', note = '';
+  for (const [k, v] of Object.entries(o)) {
+    if (v === null || typeof v === 'object') continue;
+    if (!id && ID_KEY.test(k) && reportId(v)) id = reportId(v);
+    else if (!status && STATUS_KEY.test(k)) status = String(v);
+    else if (!note && NOTE_KEY.test(k)) note = String(v);
+  }
+  if (!id) return null;
+  if (!status) for (const v of Object.values(o)) if (typeof v === 'string' && /^(fixed|open|accepted|false.positive)/i.test(v.trim())) { status = v; break; }
+  return {id, status, note};
+}
+
+function walk(v, out, depth) {
+  if (depth > 6 || v == null) return;
+  if (typeof v === 'string') {
+    const s = v.trim();
+    if (/^[[{]/.test(s)) { try { return walk(JSON.parse(s), out, depth + 1); } catch { /* text */ } }
+    out.push(...fromText(s));
+    return;
+  }
+  if (Array.isArray(v)) { for (const x of v) walk(x, out, depth + 1); return; }
+  if (typeof v !== 'object') return;
+  const own = fromObject(v);
+  if (own) { out.push(own); return; }
+  for (const [k, x] of Object.entries(v)) {
+    const id = reportId(k);
+    if (id && typeof x === 'string') {
+      const [status, ...rest] = x.split(/\s*(?:\||—|–|:|\s-\s)\s*/);
+      out.push({id, status, note: rest.join(' — ')});
+    } else if (id && x && typeof x === 'object' && !Array.isArray(x)) {
+      out.push(fromObject(x, id));
+    } else walk(x, out, depth + 1);
+  }
+}
+
 export function findingUpdates(a) {
-  let u = Array.isArray(a) || typeof a === 'string' ? a : a?.updates ?? a?.findings ?? a?.items ?? a?.results;
-  if (typeof u === 'string') {
-    try { const parsed = JSON.parse(u); return findingUpdates(Array.isArray(parsed) ? parsed : {updates: parsed?.updates ?? parsed}); }
-    catch { u = fromText(u); }
+  const out = [];
+  walk(a, out, 0);
+  const byId = new Map();
+  for (const x of out) {
+    const u = {id: x.id, status: findingStatus(x.status), note: String(x.note ?? '').trim()};
+    if (u.id && u.status) byId.set(u.id, u);
   }
-  if (u && typeof u === 'object' && !Array.isArray(u)) {
-    u = 'id' in u || 'report_id' in u ? [u] : Object.entries(u).map(([k, v]) => ({id: k, ...(typeof v === 'string' ? {status: v} : v)}));
-  }
-  if (!Array.isArray(u)) return [];
-  return u.filter(x => x && typeof x === 'object').map(x => ({
-    id: reportId(x.id ?? x.report_id ?? x.finding ?? x.ref),
-    status: findingStatus(x.status ?? x.outcome ?? x.state),
-    note: String(x.note ?? x.notes ?? x.reason ?? x.comment ?? '').trim(),
-  })).filter(x => x.id && x.status);
+  return [...byId.values()];
 }
