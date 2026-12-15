@@ -73,7 +73,7 @@ async def main():
     # it saved and started nothing by itself
     assert (await c.get('/api/applications')).json()==[]
 asyncio.run(main())
-ui=(R/'frontend'/'src'/'copilot.jsx').read_text();main=(R/'frontend'/'src'/'main.jsx').read_text()
+ui=(R/'frontend'/'src'/'copilot.jsx').read_text()+(R/'frontend'/'src'/'copilot-tools.js').read_text();main=(R/'frontend'/'src'/'main.jsx').read_text()
 assert "import {HttpAgent} from '@ag-ui/client'" in ui and "url:'/api/copilot'" in ui and "'X-CSRF-Token':user.csrf" in ui
 assert "name:'propose_environment'" in ui and "name:'propose_persona'" in ui and not any(k in ui.split("name:'propose_persona'")[1] for k in ('password:{','totp_secret:{','session_token:{')),'the copilot never asks for secrets'
 # 0.13: a side panel on every page (sidebar link and Cmd/Ctrl+K), not a page of its own; it fills the open form, never secrets

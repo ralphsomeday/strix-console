@@ -1,0 +1,38 @@
+// The tools the browser gives Copilot (frontend tools over AG-UI). Plain JS, no imports, so a test loads it in Node and
+// runs each schema through the same rewrite pydantic-ai applies before a model sees it (test_copilot_tool_schemas).
+export const TOOLS=[
+ {name:'propose_environment',description:'Show the operator a draft environment (application, environment, targets, personas, run settings and the brief for the testing agents) as a card with Save and Run buttons. Call check_environment_draft first.',
+  parameters:{type:'object',properties:{
+   application:{type:'string',description:'Application name, existing or new'},
+   environment:{type:'string',description:'Environment name such as Staging'},
+   targets:{type:'array',items:{type:'string'},description:'Full http(s) URLs inside the workspace scope'},
+   personas:{type:'array',items:{type:'string'},description:'Persona names to sign in as'},
+   goal:{type:'string',enum:['full','auth','roles','api','quick']},
+   mode:{type:'string',enum:['quick','standard','deep']},
+   budget_usd:{type:'number'},timeout_minutes:{type:'integer'},max_turns:{type:'integer'},
+   skills:{type:'array',items:{type:'string'}},
+   instructions:{type:'string',description:'Brief for the testing agents, with rules of engagement'},
+   why:{type:'string',description:'One or two sentences for the operator: what this run will find out and what it costs at most'}},
+   required:['application','environment','targets','mode','budget_usd','timeout_minutes','instructions']}},
+ {name:'fill_environment_form',description:'Fill the environment form the operator has open (current_page shows form.kind "environment"). They review and save it.',
+  parameters:{type:'object',properties:{name:{type:'string'},targets:{type:'array',items:{type:'string'},description:'Full http(s) URLs inside the workspace scope'}}}},
+ {name:'fill_plan_form',description:'Fill the assessment plan form the operator has open (form.kind "plan"). They review and save it.',
+  parameters:{type:'object',properties:{name:{type:'string'},goal:{type:'string',enum:['full','auth','roles','api','quick']},mode:{type:'string',enum:['quick','standard','deep']},
+   budget_usd:{type:'number'},timeout_minutes:{type:'integer'},max_turns:{type:'integer'},instructions:{type:'string'},
+   skills:{type:'array',items:{type:'string'},description:'The full set of Strix skills to load (at most 20), chosen from form.available_skills; replaces the current selection, so include the ones to keep.'},
+   repository:{type:'string',description:'One of form.available_repositories, or "" for a black-box (URL only) assessment.'},
+   use_history:{type:'boolean',description:'Brief the agent on earlier findings of the environment (default true; false for a fresh-eyes test).'}}}},
+ {name:'fill_persona_form',description:'Fill the persona form the operator has open (form.kind "persona"), never a password, code or token. They add the secret and save.',
+  parameters:{type:'object',properties:{name:{type:'string',description:'lowercase-with-dashes'},role:{type:'string'},description:{type:'string'},username:{type:'string'},
+   login_method:{type:'string',enum:['password','password_totp','email_link','session']},login_target:{type:'string',description:'One of the environment targets'},login_path:{type:'string',description:'Path of the sign-in page, e.g. /login'}}}},
+ {name:'navigate_to',description:'Open a page of the Console for the operator, e.g. /app/assessments/<id>, /app/findings?open=<finding id>, /app/settings?tab=llm. Opens at once; only /app/ pages.',
+  parameters:{type:'object',properties:{path:{type:'string',description:'An /app/... path'},why:{type:'string'}},required:['path']}},
+ {name:'propose_page_action',description:'Propose one of the actions the current page offers (see "Actions this page offers"). The operator sees a card and clicks its button to do it; nothing happens until they do.',
+  parameters:{type:'object',properties:{name:{type:'string',description:'The action name, e.g. raise_budget'},args:{type:'string',description:'The action arguments as JSON text, with the fields the page describes, e.g. {"budget_usd":20} or {"updates":[{"id":"F-3","status":"fixed","note":"..."}]}'},why:{type:'string',description:'One short sentence for the operator'}},required:['name']}},
+ {name:'propose_persona',description:'Show the operator a persona (test account) to create. The operator types its secret into the form; never ask for it.',
+  parameters:{type:'object',properties:{
+   name:{type:'string',description:'lowercase-with-dashes, e.g. customer-a'},role:{type:'string'},
+   description:{type:'string',description:'What the account has and what it must never reach'},
+   login_url:{type:'string'},username:{type:'string'},
+   login_method:{type:'string',enum:['password','password_totp','email_link','session']}},
+   required:['name','role','login_url','username','login_method']}}];

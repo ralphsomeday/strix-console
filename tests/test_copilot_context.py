@@ -54,7 +54,7 @@ async def end_to_end():
     assert '"max_turns": 1000' in seen['instructions'] and 'hunter2' not in seen['instructions'],'the page reaches the model on every run, without secrets'
     assert {'navigate_to','propose_page_action'}<=set(seen['tools']),seen['tools']
 def frontend():
- src=(R/'frontend/src/main.jsx').read_text();cop=(R/'frontend/src/copilot.jsx').read_text();br=(R/'frontend/src/bridge.js').read_text()
+ src=(R/'frontend/src/main.jsx').read_text();cop=(R/'frontend/src/copilot.jsx').read_text()+(R/'frontend/src/copilot-tools.js').read_text();br=(R/'frontend/src/bridge.js').read_text()
  assert 'export function useCopilotView' in br and 'export function useCopilotActions' in br and 'export function useCopilotDetail' in br
  assert "name:'navigate_to'" in cop and "name:'propose_page_action'" in cop and "startsWith('/app/')" in cop,'opens app pages only'
  assert 'function PageActionCard' in cop,'page actions are cards the operator clicks'

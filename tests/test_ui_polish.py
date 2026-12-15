@@ -30,7 +30,7 @@ assert 'className="finding-note"' in src and '.finding-note{min-height:132px' in
 assert '.table-label,.bulk-bar{height:48px;min-height:48px;padding:0' in css,'selecting rows does not push the list down'
 assert 'use_history:useHistory' in src and 'Brief the agent on earlier findings' in src,'plans can turn the history brief off'
 # 0.14.6: Copilot works while a dialog is open, and can pick a plan's skills
-cop=(R/'frontend/src/copilot.jsx').read_text()
+cop=(R/'frontend/src/copilot-tools.js').read_text()+(R/'frontend/src/copilot.jsx').read_text()
 assert 'body:has(.copilot-slot.open) .modal-backdrop' in css and '.copilot-drawer{z-index:75}' in css and '.copilot-fab{z-index:70}' in css,'Copilot sits above dialogs, which move aside'
 assert "closest?.('.copilot-drawer')" in src,'Escape typed in Copilot does not close the dialog'
 plan_fill=cop[cop.index("name:'fill_plan_form'"):cop.index("name:'fill_persona_form'")]
