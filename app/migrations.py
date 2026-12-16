@@ -83,6 +83,11 @@ WORKER_MIGRATIONS = [
     """
     ALTER TABLE jobs ADD COLUMN IF NOT EXISTS started DOUBLE PRECISION;
     """,
+    # v11 (0.24.0): a start repeated after a timeout carries the same request id and gets the job it already queued.
+    """
+    ALTER TABLE jobs ADD COLUMN IF NOT EXISTS request_id TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS jobs_request ON jobs (request_id) WHERE request_id IS NOT NULL;
+    """,
 ]
 
 WEB_MIGRATIONS = [
@@ -272,6 +277,25 @@ WEB_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS mcp_keys_workspace ON mcp_keys (workspace_id);
     CREATE TABLE IF NOT EXISTS mcp_calls (id BIGSERIAL PRIMARY KEY, key_id TEXT NOT NULL, at DOUBLE PRECISION NOT NULL, call TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS mcp_calls_recent ON mcp_calls (key_id, at);
+    """,
+    # v17 (UI 0.24.0): what a key may do, the runs counted towards its weekly limit, and what Claude changed. A schedule knows
+    # which key it runs under, who or what turned it off, and whether every plan edit its owner hasn't seen came from that key.
+    """
+    ALTER TABLE mcp_keys ADD COLUMN IF NOT EXISTS level TEXT NOT NULL DEFAULT 'findings';
+    ALTER TABLE mcp_keys ADD COLUMN IF NOT EXISTS weekly_limit DOUBLE PRECISION;
+    CREATE UNIQUE INDEX IF NOT EXISTS mcp_keys_one_runs ON mcp_keys (workspace_id) WHERE level='runs' AND revoked IS NULL;
+    ALTER TABLE schedules ADD COLUMN IF NOT EXISTS mcp_key_id TEXT;
+    ALTER TABLE schedules ADD COLUMN IF NOT EXISTS off_by TEXT;
+    ALTER TABLE schedules ADD COLUMN IF NOT EXISTS plan_edit_key TEXT;
+    CREATE TABLE IF NOT EXISTS mcp_runs (request_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+        environment_id TEXT NOT NULL, schedule_id TEXT, at DOUBLE PRECISION NOT NULL, budget_usd DOUBLE PRECISION NOT NULL,
+        job_id TEXT, cost_usd DOUBLE PRECISION, ended DOUBLE PRECISION, active BOOLEAN NOT NULL DEFAULT TRUE, request JSONB NOT NULL DEFAULT '{}');
+    CREATE INDEX IF NOT EXISTS mcp_runs_key ON mcp_runs (key_id, at);
+    CREATE INDEX IF NOT EXISTS mcp_runs_job ON mcp_runs (job_id);
+    CREATE TABLE IF NOT EXISTS mcp_changes (id BIGSERIAL PRIMARY KEY, key_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+        at DOUBLE PRECISION NOT NULL, action TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, name TEXT NOT NULL,
+        old JSONB, new JSONB);
+    CREATE INDEX IF NOT EXISTS mcp_changes_recent ON mcp_changes (workspace_id, id DESC);
     """,
 ]
 

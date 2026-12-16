@@ -34,7 +34,7 @@ from . import integrations, linear, slack
 from . import run_events
 from .integrations import IntegrationError
 from . import logos
-from . import mcp
+from . import mcp, mcp_spend
 from .provider_options import azure_options
 from .model_guidance import guidance
 from .updates import read_version, update_status
@@ -158,7 +158,15 @@ class SlackIn(BaseModel):
     channel_label: str = Field(default="", max_length=80)
 
 
-class McpKeyIn(BaseModel):
+class McpAccess(BaseModel):
+    """What an access key may do. `authorized`: the person may have this workspace's allowed hosts tested, later ones too."""
+    level: Literal["findings", "setup", "runs"] = "findings"
+    weekly_limit: float | None = Field(default=None, ge=0.05, le=10000)
+    authorized: bool = False
+    stop_runs: bool = False  # when the key loses "runs": also stop what it has queued or running
+
+
+class McpKeyIn(McpAccess):
     name: str = Field(min_length=1, max_length=60)
 
 
@@ -775,6 +783,8 @@ def create_app():
             c.execute("DELETE FROM operator_workspace WHERE workspace_id=?", (workspace_id,))
             c.execute("DELETE FROM mcp_calls WHERE key_id IN (SELECT id FROM mcp_keys WHERE workspace_id=?)", (workspace_id,))
             c.execute("DELETE FROM mcp_keys WHERE workspace_id=?", (workspace_id,))
+            c.execute("DELETE FROM mcp_runs WHERE workspace_id=?", (workspace_id,))
+            c.execute("DELETE FROM mcp_changes WHERE workspace_id=?", (workspace_id,))
             c.execute("DELETE FROM workspaces WHERE id=?", (workspace_id,))
         return {"deleted": workspace_id}
 
@@ -2644,16 +2654,32 @@ def create_app():
         r = await worker("GET", "/jobs/" + job_id + "/report", user["subject"])
         return Response(r.content, media_type="text/markdown", headers={"Content-Disposition": 'attachment; filename="strix-report.md"'})
 
-    # --- MCP: Claude reads and updates this workspace's findings with an access key (0.23.0) ---
+    # --- MCP: Claude works on this workspace with an access key: findings (0.23.0), setup and runs by level (0.24.0) ---
     def public_mcp(workspace_id):
         now = time.time()
         with database() as c:
-            keys = [dict(r) for r in c.execute("SELECT k.id, k.name, k.hint, k.created, k.last_used, p.display_name, p.last_sign_in FROM mcp_keys k "
+            keys = [dict(r) for r in c.execute("SELECT k.*, p.display_name, p.last_sign_in FROM mcp_keys k "
                                                "LEFT JOIN operator_profiles p ON p.subject=k.created_by WHERE k.workspace_id=? AND k.revoked IS NULL "
                                                "ORDER BY k.created, k.id", (workspace_id,))]
+            for k in keys:
+                runs = k["level"] == "runs"
+                k["used"] = round(mcp_spend.used(c, k["id"], now), 4) if runs else None
+                k["schedules"] = [r["name"] for r in c.execute("SELECT name FROM schedules WHERE mcp_key_id=? AND enabled ORDER BY lower(name)", (k["id"],))] if runs else []
+                k["running"] = len([r for r in mcp_spend.unsettled(c, k["id"]) if not r["ended"]]) if runs else 0
         return {"url": hooks_base + "/mcp", "reachable": hooks_reachable,
-                "keys": [{k: r[k] for k in ("id", "name", "hint", "created", "last_used")} | {"created_by_name": r["display_name"] or "Operator",
-                          "paused": (r["last_sign_in"] or 0) < now - mcp.AWAY_SECONDS} for r in keys]}
+                "keys": [{k: r[k] for k in ("id", "name", "hint", "created", "last_used", "created_by", "level", "weekly_limit", "used", "schedules", "running")}
+                         | {"created_by_name": r["display_name"] or "Operator", "paused": (r["last_sign_in"] or 0) < now - mcp.AWAY_SECONDS} for r in keys]}
+
+    def check_mcp_access(c, workspace_id, data, key_id=""):
+        """The rules for level "runs": a limit, and one such key per workspace, so its limit is all Claude can spend there."""
+        if data.level != "runs":
+            return None
+        if data.weekly_limit is None:
+            raise HTTPException(422, "Set a weekly spending limit")
+        other = c.execute("SELECT name FROM mcp_keys WHERE workspace_id=? AND level='runs' AND revoked IS NULL AND id<>?", (workspace_id, key_id)).fetchone()
+        if other:
+            raise HTTPException(409, f"Only one key per workspace can run assessments, and {other['name']} has that access. Change or revoke it first")
+        return data.weekly_limit
 
     @app.post("/api/integrations/mcp/keys")
     def create_mcp_key(request: Request, data: McpKeyIn):
@@ -2667,20 +2693,88 @@ def create_app():
             c.execute("SELECT id FROM workspaces WHERE id=? FOR UPDATE", (ws["id"],))
             if c.execute("SELECT count(*) AS n FROM mcp_keys WHERE workspace_id=? AND revoked IS NULL", (ws["id"],)).fetchone()["n"] >= mcp.KEYS_PER_WORKSPACE:
                 raise HTTPException(409, f"At most {mcp.KEYS_PER_WORKSPACE} keys: revoke one you no longer use")
-            c.execute("INSERT INTO mcp_keys (id, workspace_id, name, key_hash, hint, created_by, created) VALUES (?,?,?,?,?,?,?)",
-                      (uuid.uuid4().hex, ws["id"], name, digest, hint, user["subject"], time.time()))
+            limit = check_mcp_access(c, ws["id"], data)
+            if data.level == "runs" and not data.authorized:
+                raise HTTPException(422, MCP_CONFIRM)
+            c.execute("INSERT INTO mcp_keys (id, workspace_id, name, key_hash, hint, created_by, created, level, weekly_limit) VALUES (?,?,?,?,?,?,?,?,?)",
+                      (uuid.uuid4().hex, ws["id"], name, digest, hint, user["subject"], time.time(), data.level, limit))
         return {"key": key, "url": hooks_base + "/mcp", "integrations": public_integrations(ws["id"])}
 
-    @app.delete("/api/integrations/mcp/keys/{key_id}")
-    def revoke_mcp_key(request: Request, key_id: str):
+    MCP_CONFIRM = "Confirm that you are allowed to have this workspace's allowed hosts tested"
+
+    def end_mcp_runs(c, key, reason):
+        """The key can no longer run anything: its schedules leave it, and the ones that are on turn off."""
+        c.execute("UPDATE schedules SET mcp_key_id=NULL WHERE mcp_key_id=? AND NOT enabled", (key["id"],))
+        for s in c.execute("UPDATE schedules SET enabled=FALSE, next_run=NULL, off_by='person', mcp_key_id=NULL, last_status=?, updated=? "
+                           "WHERE mcp_key_id=? RETURNING id", (reason, time.time(), key["id"])).fetchall():
+            schedule_event(c, s["id"], "scheduler", "turned_off", reason)
+
+    async def stop_mcp_runs(key_id, subject):
+        """Stop what the key has queued or running. One that can't be stopped goes on; the answer says how many."""
+        with database() as c:
+            jobs = [r["job_id"] for r in mcp_spend.unsettled(c, key_id) if r["job_id"] and not r["ended"]]
+        failed = 0
+        for job_id in jobs:
+            try:
+                await worker("POST", f"/jobs/{job_id}/cancel", subject)
+            except HTTPException as exc:
+                failed += exc.status_code != 404
+        await settle_mcp(key_id)
+        return failed
+
+    @app.put("/api/integrations/mcp/keys/{key_id}/access")
+    async def change_mcp_access(request: Request, key_id: str, data: McpAccess):
+        """Anyone in the workspace lowers a key's level or limit; only the person it acts as raises them."""
         user = identity(request, True)
         ws = current_workspace(request, user)
         with database() as c:
-            row = c.execute("UPDATE mcp_keys SET revoked=?, revoked_by=? WHERE id=? AND workspace_id=? AND revoked IS NULL RETURNING id",
+            c.execute("SELECT id FROM workspaces WHERE id=? FOR UPDATE", (ws["id"],))
+            key = c.execute("SELECT * FROM mcp_keys WHERE id=? AND workspace_id=? AND revoked IS NULL FOR UPDATE", (key_id, ws["id"])).fetchone()
+            if not key:
+                raise HTTPException(404, "Key not found")
+            raises = not mcp.allows(key["level"], data.level)
+            if (raises or (data.level == key["level"] == "runs" and (data.weekly_limit or 0) > key["weekly_limit"])) and key["created_by"] != user["subject"]:
+                raise HTTPException(403, f"Only {operator_name(key['created_by'])} can give this key more access: it acts in their name")
+            limit = check_mcp_access(c, ws["id"], data, key_id)
+            if data.level == "runs" and raises and not data.authorized:
+                raise HTTPException(422, MCP_CONFIRM)
+            c.execute("UPDATE mcp_keys SET level=?, weekly_limit=? WHERE id=?", (data.level, limit, key_id))
+            ends = key["level"] == "runs" and data.level != "runs"
+            if ends:
+                end_mcp_runs(c, key, f"Turned off on {time.strftime('%d %b', time.gmtime())}: Claude's key {key['name']} can no longer run assessments")
+        failed = await stop_mcp_runs(key_id, user["subject"]) if ends and data.stop_runs else 0
+        return public_integrations(ws["id"]) | {"not_stopped": failed}
+
+    @app.delete("/api/integrations/mcp/keys/{key_id}")
+    async def revoke_mcp_key(request: Request, key_id: str, stop_runs: bool = False):
+        user = identity(request, True)
+        ws = current_workspace(request, user)
+        with database() as c:
+            row = c.execute("UPDATE mcp_keys SET revoked=?, revoked_by=? WHERE id=? AND workspace_id=? AND revoked IS NULL RETURNING *",
                             (time.time(), user["subject"], key_id, ws["id"])).fetchone()
-        if not row:
-            raise HTTPException(404, "Key not found")
-        return public_integrations(ws["id"])
+            if not row:
+                raise HTTPException(404, "Key not found")
+            end_mcp_runs(c, row, f"Turned off on {time.strftime('%d %b', time.gmtime())}: Claude's key {row['name']} was revoked")
+        failed = await stop_mcp_runs(key_id, user["subject"]) if stop_runs else 0
+        return public_integrations(ws["id"]) | {"not_stopped": failed}
+
+    async def settle_mcp(key_id=None, now=None):
+        """Turn reservations into what the runs cost, for one key or (every minute) for all."""
+        now = time.time() if now is None else now
+        with database() as c:
+            rows = [r for r in mcp_spend.unsettled(c, key_id) if r["job_id"]]
+            subject = c.execute("SELECT created_by FROM mcp_keys WHERE id=?", (rows[0]["key_id"],)).fetchone() if rows else None
+        if not rows or not subject:
+            return
+        try:
+            jobs = {j["id"]: j for j in (await worker("GET", "/jobs/summary?ids=" + ",".join(r["job_id"] for r in rows), subject["created_by"])).json()}
+        except HTTPException:
+            return  # the Worker is away: what was reserved stays reserved
+        with database() as c:
+            for r in rows:
+                mcp_spend.settle(c, r["request_id"], jobs.get(r["job_id"]), now)
+
+    app.state.settle_mcp = settle_mcp
 
     def mcp_access(request):
         """The key behind a call. Wrong, revoked and paused keys all get the same 401."""
@@ -2844,7 +2938,7 @@ def create_app():
         method = message.get("method") if isinstance(message, dict) else None
         name = message["params"].get("name") if method == "tools/call" and isinstance(message.get("params"), dict) else None
         record_mcp_call(access, str(name if name in mcp.NAMES else method)[:60])
-        reply = await mcp.answer(message, read_version(), lambda tool, args: MCP_TOOLS[tool](access, args))
+        reply = await mcp.answer(message, read_version(), lambda tool, args: MCP_TOOLS[tool](access, args), access["level"])
         return Response(status_code=202) if reply is None else JSONResponse(reply)
 
     async def report_parts(request: Request, job_id: str):
