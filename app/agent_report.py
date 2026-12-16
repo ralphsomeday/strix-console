@@ -87,13 +87,22 @@ def _demote(markdown: str, levels: int = 2) -> str:
     return "\n".join(out)
 
 
+def source_line(job: dict) -> str:
+    """How the run started: by hand, by a schedule, from CI or by Claude."""
+    t = job.get("trigger") or {}
+    if t.get("kind") == "claude":
+        return f"Claude (key of {t['runs_as']})" if t.get("runs_as") else "Claude"
+    name = {"schedule": "Schedule", "ci": "CI"}.get(t.get("kind"), "Manual")
+    return f"{name}: {t['schedule_name']}" if t.get("schedule_name") else name
+
+
 def _meta(job: dict) -> str:
     ran = job.get("run_time") or run_time(job)
     usage = job.get("usage") or {}
     budget = float(job.get("budget_usd") or 0)
     cost = f"${usage['cost_usd']:.2f} of ${budget:.2f} budget" if usage.get("cost_usd") is not None else f"budget ${budget:.2f}"
     rows = [("Assessment", job.get("id")), ("Targets", ", ".join(job.get("targets") or [job.get("target") or ""])),
-            ("Started", _date(ran["started"])), ("Ended", _date(ran["ended"])), ("Duration", duration_line(job)), ("Status", job.get("status")),
+            ("Started by", source_line(job)), ("Started", _date(ran["started"])), ("Ended", _date(ran["ended"])), ("Duration", duration_line(job)), ("Status", job.get("status")),
             ("Scan depth", job.get("mode")), ("Model", job.get("configured_model")), ("Cost", cost),
             ("Steps", job.get("total_steps")), ("Goal", job.get("goal"))]
     text = "| | |\n|---|---|\n" + "\n".join(f"| {k} | {_cell(v)} |" for k, v in rows)

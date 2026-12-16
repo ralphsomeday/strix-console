@@ -83,11 +83,19 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **Machine tokens are hashed and narrow.** A CI token is stored as its sha256 only, compared with `compare_digest`,
   never logged or put in Copilot state, and opens exactly one schedule's trigger and status URL; every failure is the
   same 401.
-- **An agent's reach is its tool list.** The MCP server (`app/mcp.py`) has no tool that scans, spends, deletes, accepts a
-  risk or returns a secret, and adding one is an owner's decision (`test_mcp` pins the list). It takes only its access
-  key, never a browser session. What an AI decides is weaker than what a person decides: it never overturns a person's
-  decision, and its false positives are tested again and reopen. Text from a tested site is labelled as evidence in
-  every tool result.
+- **An agent's reach is its tool list, per access level.** A person picks the key's level; `app/mcp.py` lists its tools
+  (`test_mcp_access` pins them). No level deletes, accepts a risk, returns a secret, or changes allowed hosts, ceilings,
+  members or keys: text from a tested site could ask for it. Adding a tool or a level is an owner's decision. It takes
+  only its access key, never a browser session. Tools save through the same functions as the UI's routes.
+  What an AI decides is weaker than what a person decides: it never overturns a person's decision, and its false
+  positives are tested again and reopen. Text from a tested site is labelled as evidence in every tool result.
+- **Money an agent spends is reserved before it is spent** (`app/mcp_spend.py`): the full budget, in one transaction with
+  the key's row locked, then settled to the real cost. An unknown cost counts in full. A start that may be repeated
+  carries a request id, so a lost answer never pays twice (`test_mcp_runs`).
+  A reservation expires only as old as it was read, so a repeat can't lose it (`test_mcp_limit_holds`).
+- **The Console and Worker update at different moments.** When the Console relies on something new in the Worker, the
+  Worker says so in `/status` and the Console refuses with the step to take until it does.
+- **Names in Slack messages are escaped** (`_plain`): people, Claude and tested sites choose them.
 - **Integrations talk only to their fixed hosts.** Slack goes to `https://hooks.slack.com/services/…` (checked by
   pattern) and Linear to `https://api.linear.app/graphql`, without redirects or proxy settings. Their secrets are sealed
   like model keys, never returned, logged or put in Copilot state, and errors never quote them. Slack gets titles and

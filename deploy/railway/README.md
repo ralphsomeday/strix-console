@@ -40,7 +40,7 @@ Each release of Strix Console is a merge to the `main` branch of this repository
 Your deployment does not change by itself:
 
 1. Railway shows **New version of the upstream repo available** on each service built from this repository (Console, Worker, Keycloak, Bootstrap). **Check for updates** in a service's Settings → Source looks for one straight away.
-2. Click **Update** on each of those services. Update the **Worker** only when no assessment is running, because updating restarts it and stops the scan in progress.
+2. Click **Update** on each of those services. Update the **Worker** only when no assessment is running, because updating restarts it and stops the scan in progress. If Claude starts assessments or keeps schedules, update the Worker first: from 0.24.0 the Console refuses those starts while the Worker is older.
 3. Read the release notes in the pull request for steps that need you, such as a redeploy after adding a custom domain.
 
 Auto deploy is not available on these services: they build from this repository, and only its owner can give Railway access to it. That is deliberate for a tool that runs scans: nothing changes until you choose.

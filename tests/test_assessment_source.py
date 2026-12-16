@@ -10,19 +10,19 @@ def run(js):
 
 jobs = [{'id': 'a', 'trigger': {'kind': 'manual'}}, {'id': 'b', 'trigger': {'kind': 'schedule', 'schedule_name': 'Wed and Sun'}},
         {'id': 'c', 'trigger': {'kind': 'ci', 'schedule_name': 'On deploy'}}, {'id': 'd'}, {'id': 'e', 'trigger': {'kind': 'schedule'}},
-        {'id': 'f', 'trigger': {'kind': 'something-new'}}]
+        {'id': 'f', 'trigger': {'kind': 'something-new'}}, {'id': 'g', 'trigger': {'kind': 'claude'}}]
 J = json.dumps(jobs)
 
 # Source of a run: no trigger (before 0.15.0) or an unknown kind is manual.
-assert run(f"console.log(JSON.stringify({J}.map(S.sourceOf)))") == ['manual', 'schedule', 'ci', 'manual', 'schedule', 'manual']
+assert run(f"console.log(JSON.stringify({J}.map(S.sourceOf)))") == ['manual', 'schedule', 'ci', 'manual', 'schedule', 'manual', 'claude']
 # Counts per source, for the filter chips.
-assert run(f"console.log(JSON.stringify(S.sourceCounts({J})))") == {'all': 6, 'manual': 3, 'schedule': 2, 'ci': 1}
+assert run(f"console.log(JSON.stringify(S.sourceCounts({J})))") == {'all': 7, 'manual': 3, 'schedule': 2, 'ci': 1, 'claude': 1}
 # Filter keeps the list order; an unknown filter shows everything.
 assert run(f"console.log(JSON.stringify(S.bySource({J},'schedule').map(j=>j.id)))") == ['b', 'e']
-assert run(f"console.log(JSON.stringify(S.bySource({J},'nonsense').map(j=>j.id)))") == ['a', 'b', 'c', 'd', 'e', 'f']
+assert run(f"console.log(JSON.stringify(S.bySource({J},'nonsense').map(j=>j.id)))") == ['a', 'b', 'c', 'd', 'e', 'f', 'g']
 # Groups: Manual, Scheduled, CI in that order, list order inside, empty groups left out.
 groups = run(f"console.log(JSON.stringify(S.groupBySource({J}).map(g=>[g.id,g.label,g.jobs.map(j=>j.id)])))")
-assert groups == [['manual', 'Manual', ['a', 'd', 'f']], ['schedule', 'Scheduled', ['b', 'e']], ['ci', 'CI', ['c']]], groups
+assert groups == [['manual', 'Manual', ['a', 'd', 'f']], ['schedule', 'Scheduled', ['b', 'e']], ['ci', 'CI', ['c']], ['claude', 'Claude', ['g']]], groups
 assert run("console.log(JSON.stringify(S.groupBySource([{id:'x',trigger:{kind:'ci'}}]).map(g=>g.id)))") == ['ci']
 # The address holds the view: ?source=ci&group=source, keeping ?view=archived; defaults are left out of the address.
 assert run("console.log(JSON.stringify(S.readView('?view=archived&source=ci&group=source')))") == {'source': 'ci', 'grouped': True}
