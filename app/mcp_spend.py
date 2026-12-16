@@ -62,9 +62,10 @@ def started(c, request_id, job_id):
     return c.execute("UPDATE mcp_runs SET job_id=? WHERE request_id=? AND job_id IS NULL RETURNING *", (job_id, request_id)).fetchone()
 
 
-def release(c, request_id):
-    """The start was refused: nothing ran, nothing counts."""
-    c.execute("DELETE FROM mcp_runs WHERE request_id=? AND job_id IS NULL", (request_id,))
+def release(c, request_id, until):
+    """The start was refused or never arrived: nothing ran, nothing counts. Only as it was at `until`: a repeat of the start
+    takes the reservation over with a newer time, and then it is the repeat's."""
+    c.execute("DELETE FROM mcp_runs WHERE request_id=? AND job_id IS NULL AND at<=?", (request_id, until))
 
 
 def unsettled(c, key_id=None):

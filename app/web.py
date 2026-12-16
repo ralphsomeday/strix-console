@@ -476,9 +476,12 @@ def create_app():
         if r.status_code >= 400:
             try:
                 detail = r.json().get("detail", "Worker request failed")
-            except ValueError:
-                detail = "Worker request failed"
-            raise HTTPException(r.status_code, detail)
+                said = isinstance(detail, str) and detail != "Worker request failed"
+            except (ValueError, AttributeError):
+                detail, said = "Worker request failed", False
+            exc = HTTPException(r.status_code, detail)
+            exc.refused = r.status_code < 500 or said  # it answered and said why, so it did nothing
+            raise exc
         return r
 
     @app.get("/healthz")
@@ -1332,7 +1335,8 @@ def create_app():
                 c.execute("UPDATE schedules SET last_job=?, last_status=NULL WHERE id=?", (result["id"], row["id"]))
                 schedule_event(c, row["id"], "scheduler" if trigger == "schedule" else "ci", "started", trigger, result["id"])
             return {"schedule_id": row["id"], "outcome": "started", "detail": "", "job_id": result["id"]}
-        reason = f"Couldn't start at {local_time(row, now, '%H:%M')}: will try at the next slot"
+        why = f" ({WORKER_OLD})" if getattr(failure, "detail", None) == WORKER_OLD else ""
+        reason = f"Couldn't start at {local_time(row, now, '%H:%M')}: will try at the next slot{why}"
         with database() as c:
             c.execute("UPDATE schedules SET last_status=? WHERE id=?", (reason, row["id"]))
         return {"schedule_id": row["id"], "outcome": "retry", "detail": reason, "status": getattr(failure, "status_code", 503)}
@@ -1803,31 +1807,37 @@ def create_app():
         return result
 
     def reserve_run(key_id, record):
-        """Count a start towards the key's weekly limit before it is made. Returns its request id, and whether it is new: an
+        """Count a start towards the key's weekly limit before it is made. Returns its request id, whether it is new, and its time: an
         earlier start whose answer got lost is repeated under the same id, so the Worker queues it once."""
+        now = time.time()
         with database() as c:
-            c.execute("SELECT id FROM mcp_keys WHERE id=? FOR UPDATE", (key_id,))
+            key = c.execute("SELECT level, revoked FROM mcp_keys WHERE id=? FOR UPDATE", (key_id,)).fetchone()
             if not record["schedule_id"]:
                 for r in c.execute("SELECT * FROM mcp_runs WHERE environment_id=? AND active AND ended IS NULL ORDER BY at", (record["environment_id"],)).fetchall():
                     if r["job_id"]:
                         raise HTTPException(409, ENVIRONMENT_BUSY + r["job_id"])
-                    if r["key_id"] == key_id and r["request"] == record:
-                        return r["request_id"], False
+                    if r["key_id"] == key_id and r["request"] == record and key["level"] == "runs" and not key["revoked"]:
+                        c.execute("UPDATE mcp_runs SET at=? WHERE request_id=?", (now, r["request_id"]))  # or it expires under this start
+                        return r["request_id"], False, now
                     raise HTTPException(409, "An earlier start for this environment is still being confirmed. Repeat it with the same arguments, or try again in 10 minutes")
             request_id = uuid.uuid4().hex
-            mcp_spend.reserve(c, key_id, request_id, record["budget_usd"], record, schedule_id=record["schedule_id"])
-        return request_id, True
+            mcp_spend.reserve(c, key_id, request_id, record["budget_usd"], record, schedule_id=record["schedule_id"], now=now)
+        return request_id, True, now
+
+    WORKER_OLD = "The Worker runs an older version that can't count these runs: update the Worker service in Railway first"
 
     ENVIRONMENT_BUSY = "This environment is already being tested. Follow or stop that assessment first: "
 
     async def start_counted(key_id, user, scan, workspace_id, record):
-        request_id, new = reserve_run(key_id, record)
+        if not (await worker("GET", "/status", user["subject"])).json().get("request_ids"):
+            raise HTTPException(503, WORKER_OLD)  # services update one by one; without request ids a repeat could pay twice
+        request_id, new, at = reserve_run(key_id, record)
         try:
             result = await start_scan(None, user, scan, workspace_id, request_id)
         except HTTPException as exc:
             if new and not getattr(exc, "unconfirmed", False):  # refused: nothing runs. Otherwise settle_mcp finds out
                 with database() as c:
-                    mcp_spend.release(c, request_id)
+                    mcp_spend.release(c, request_id, at)
             raise
         with database() as c:
             link_run(c, request_id, result["id"])
@@ -1916,7 +1926,7 @@ def create_app():
             result = (await worker("POST", "/jobs", user["subject"], workspace=workspace_id, repository_token=repo_token, llm=connection,
                                    json={"scan": scan.model_dump(), "persona_bundle": bundle} | ({"request_id": request_id} if request_id else {}))).json()
         except HTTPException as exc:
-            exc.unconfirmed = exc.status_code >= 500  # no answer, or a failure halfway: it may have been queued
+            exc.unconfirmed = not getattr(exc, "refused", False)  # no answer, or a failure halfway: it may have been queued
             raise
         if bundle:
             with database() as c:
@@ -2869,8 +2879,7 @@ def create_app():
                 job = by_id.get(r["job_id"]) if r["job_id"] else by_request.get(r["request_id"])
                 if not r["job_id"]:
                     if not job:
-                        if r["at"] < now - mcp_spend.RELEASE_AFTER:
-                            mcp_spend.release(c, r["request_id"])
+                        mcp_spend.release(c, r["request_id"], now - mcp_spend.RELEASE_AFTER)
                         continue
                     link_run(c, r["request_id"], job["id"], late=True)
                 mcp_spend.settle(c, r["request_id"], job, now)
@@ -3144,7 +3153,10 @@ def create_app():
             if before == after:
                 return mcp_saved("environment", item, "unchanged")
             log_change(c, access, "changed" if old else "created", "environment", item["id"], item["name"], before, after)
-        return mcp_saved("environment", item, "changed" if old else "created")
+            gone = set(before["targets"]) - set(targets) if old else set()
+            stuck = [s["name"] for s in c.execute("SELECT name, targets FROM schedules WHERE environment_id=? AND enabled ORDER BY name", (item["id"],)) if gone & set(s["targets"])]
+        note = f"Schedules that use a removed URL pause at their next run: {', '.join(stuck)}" if stuck else None
+        return mcp_saved("environment", item, "changed" if old else "created", note=note)
 
     PLAN_FIELDS = {"goal": "goal", "depth": "mode", "budget_usd": "budget_usd", "timeout_minutes": "timeout_minutes", "max_steps": "max_turns",
                    "skills": "skills", "instructions": "instructions", "use_history": "use_history"}
@@ -3192,6 +3204,7 @@ def create_app():
     def schedules_after_edit(c, key, old, new):
         """After Claude edits a plan, the key owner's own schedules go on with it, under the key ("runs" only). All others pause
         at their next run, as after a person's edit. One where an earlier edit still waits for its owner always does."""
+        c.execute("UPDATE schedules SET plan_edit_key=NULL WHERE plan_id=? AND plan_edit_key<>? AND plan_seen<?-1e-6", (new["id"], key["id"], old["updated"]))
         c.execute("UPDATE schedules SET plan_edit_key=? WHERE plan_id=? AND (plan_seen>=?-1e-6 OR plan_edit_key=?)", (key["id"], new["id"], old["updated"], key["id"]))
         mine = []
         if key["level"] == "runs":
@@ -3253,8 +3266,10 @@ def create_app():
         with database() as c:
             access = access | dict(mcp_key(c, access, "runs"))
             old = changeable_schedule(c, access, object_id) if object_id else None
+            own_edit = False  # this key's plan edit still waits: saving accepts it, so the schedule goes under the key
             if old:
-                plan_waits(c, access, old)
+                plan = plan_waits(c, access, old)
+                own_edit = bool(plan and plan["updated"] > old["plan_seen"] + 1e-6)
                 if args.get("environment_id") not in (None, old["environment_id"]):
                     raise mcp.ToolError("A schedule stays with its application and environment: create a new one for another environment")
             env = mcp_row(c, access, "environments", old["environment_id"] if old else args["environment_id"], "Environment", OF_ENVIRONMENT) | {"workspace_id": access["workspace_id"]}
@@ -3270,7 +3285,9 @@ def create_app():
             row = put_schedule(c, access["created_by"], env, ScheduleIn(**(base_rule | sent)), old, access["id"])
             after = schedule_fields(c, row)
             names = {access["created_by"]: access["display_name"]}
-            if before == after:
+            if old and old["off_by"] == "plan" and old["plan_edit_key"] == access["id"]:  # it may turn it on again after this save
+                c.execute("UPDATE schedules SET off_by=? WHERE id=?", ("key:" + access["id"], old["id"]))
+            if before == after and not own_edit:
                 c.execute("UPDATE schedules SET mcp_key_id=? WHERE id=?", (old["mcp_key_id"], old["id"]))
                 return mcp_saved("schedule", schedule_view(dict(row) | {"mcp_key_id": old["mcp_key_id"]}, names, access), "unchanged")
             action = "changed" if old else "created"

@@ -79,8 +79,13 @@ def _counts(new: list) -> str:
     return ", ".join(f"{sum((f.get('severity') or 'info') == s for f in new)} {s.capitalize()}" for s in order)
 
 
+def _plain(text, limit=160) -> str:
+    """A name or text from outside in a Slack message: no mentions, links or formatting of its own. Claude and tested sites choose these too."""
+    return str(text or "")[:limit].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _context(ctx: dict) -> str:
-    return " · ".join(x for x in (ctx.get("application"), ctx.get("environment"), ctx.get("source")) if x)
+    return " · ".join(_plain(x) for x in (ctx.get("application"), ctx.get("environment"), ctx.get("source")) if x)
 
 
 def _message(text: str, lines: list, link: str, link_label: str) -> dict:
@@ -97,7 +102,7 @@ def slack_run_new(ctx: dict, new: list, linear_note, link: str) -> dict:
     icon = ICON.get(next(s for s, r in SEVERITY_RANK.items() if r == top), "🔵")
     text = f"{icon} Strix · {_context(ctx)}\n{len(new)} new since the last run: {_counts(new)}"
     ranked = sorted(new, key=lambda f: (SEVERITY_RANK.get(f.get("severity") or "info", 9), f.get("first_seen") or 0))
-    lines = [f"• {(f.get('severity') or '').capitalize()} · {f.get('title')}" + (f" · {f['linear_key']}" if f.get("linear_key") else "")
+    lines = [f"• {(f.get('severity') or '').capitalize()} · {_plain(f.get('title'), 300)}" + (f" · {f['linear_key']}" if f.get("linear_key") else "")
              for f in ranked[:5]]
     if len(new) > 5:
         lines.append(f"… and {len(new) - 5} more")
@@ -111,20 +116,15 @@ def slack_run_quiet(ctx: dict, open_count: int, link: str) -> dict:
 
 
 def slack_run_failed(ctx: dict, reason: str, link: str) -> dict:
-    return _message(f"⚠️ {_context(ctx)} stopped: {reason}", [], link, "Open the run")
+    return _message(f"⚠️ {_context(ctx)} stopped: {_plain(reason, 300)}", [], link, "Open the run")
 
 
 def slack_schedule_paused(name: str, reason: str, link: str) -> dict:
-    return _message(f"⏸ {name} paused: {reason}", [], link, "Open Applications")
+    return _message(f"⏸ {_plain(name)} paused: {_plain(reason, 300)}", [], link, "Open Applications")
 
 
 def slack_schedule_skipped(name: str, reason: str, link: str) -> dict:
-    return _message(f"⏭ {name} skipped this time: {reason}", [], link, "Open Applications")
-
-
-def _plain(text) -> str:
-    """Text from a tested site inside a Slack message: no mentions, links or formatting of its own."""
-    return str(text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")[:160]
+    return _message(f"⏭ {_plain(name)} skipped this time: {_plain(reason, 300)}", [], link, "Open Applications")
 
 
 def slack_claude(counts: dict, dismissed: list, link: str) -> dict:

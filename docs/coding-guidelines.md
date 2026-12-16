@@ -92,6 +92,10 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **Money an agent spends is reserved before it is spent** (`app/mcp_spend.py`): the full budget, in one transaction with
   the key's row locked, then settled to the real cost. An unknown cost counts in full. A start that may be repeated
   carries a request id, so a lost answer never pays twice (`test_mcp_runs`).
+  A reservation expires only as old as it was read, so a repeat can't lose it (`test_mcp_limit_holds`).
+- **The Console and Worker update at different moments.** When the Console relies on something new in the Worker, the
+  Worker says so in `/status` and the Console refuses with the step to take until it does.
+- **Names in Slack messages are escaped** (`_plain`): people, Claude and tested sites choose them.
 - **Integrations talk only to their fixed hosts.** Slack goes to `https://hooks.slack.com/services/…` (checked by
   pattern) and Linear to `https://api.linear.app/graphql`, without redirects or proxy settings. Their secrets are sealed
   like model keys, never returned, logged or put in Copilot state, and errors never quote them. Slack gets titles and

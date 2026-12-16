@@ -598,7 +598,7 @@ def create_app():
     @app.get("/status")
     def status(request: Request):
         auth(request)
-        return {"ready": real_ready or fixture, "fixture": fixture, "paused": paused(),
+        return {"ready": real_ready or fixture, "fixture": fixture, "paused": paused(), "request_ids": True,
                 "allowed_hosts": [x.strip() for x in os.environ.get("SCAN_ALLOWED_HOSTS", "").split(",") if x.strip()],
                 "max_budget_usd": float(os.environ.get("MAX_SCAN_BUDGET_USD", "1")),
                 "max_scan_minutes": max_scan_minutes(), "max_agent_turns": max_agent_turns()}

@@ -24,7 +24,7 @@ async def world(**extra):
    app=create_app()
    from app.migrations import apply,WORKER_MIGRATIONS
    W=SimpleNamespace(app=app,db=database,jobs={},sent=[],fail_post=None,calls=[],provider=None,
-                     requests={},lose=None,cancelled=[],progress={},slack_posts=[],slack_fail=None,linear_calls=[],linear_fail=None,linear_admin=True,artifacts=[],details={},events={},maps={})
+                     requests={},lose=None,old_worker=False,cancelled=[],progress={},slack_posts=[],slack_fail=None,linear_calls=[],linear_fail=None,linear_admin=True,artifacts=[],details={},events={},maps={})
    with database() as c:
     apply(c,'worker',WORKER_MIGRATIONS)
     for sid,name in (('one','Alex'),('two','Sam')):
@@ -58,6 +58,7 @@ async def world(**extra):
      if W.fail_post:return httpx.Response(W.fail_post,json={'detail':'Scanning is paused'})
      rid=json.loads(req.content).get('request_id')
      if W.lose=='before':raise httpx.ReadTimeout('lost',request=req)  # it never arrived
+     if W.old_worker:rid=None  # before 0.24.0 the Worker ignored it
      if rid in W.requests:return httpx.Response(202,json={'id':W.requests[rid],'status':'queued'})
      jid=f'{len(W.sent)+1:032x}';W.sent.append(json.loads(req.content)|{'operator':req.headers.get('x-operator')})
      W.jobs[jid]={'id':jid,'status':'queued','created':time.time(),'ended':None,'workspace_id':req.headers.get('x-workspace'),'owner':req.headers.get('x-operator')}
@@ -83,7 +84,7 @@ async def world(**extra):
      store=W.events if parts[2]=='events' else W.maps
      return httpx.Response(200,json=store[parts[1]]) if parts[1] in store else httpx.Response(404,json={'detail':'Nothing recorded'})
     if parts[0]=='jobs' and len(parts)==3 and parts[2]=='report':return httpx.Response(200,text='')
-    return httpx.Response(200,json={'ready':False,'fixture':False,'allowed_hosts':['localhost'],'max_budget_usd':10,'max_scan_minutes':240,'max_agent_turns':500})
+    return httpx.Response(200,json=({} if W.old_worker else {'request_ids':True})|{'ready':False,'fixture':False,'allowed_hosts':['localhost'],'max_budget_usd':10,'max_scan_minutes':240,'max_agent_turns':500})
    real=httpx.AsyncClient
    def mock(*a,**kw):kw['transport']=httpx.MockTransport(remote);return real(*a,**kw)
    import app.web as web

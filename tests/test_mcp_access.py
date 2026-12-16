@@ -102,7 +102,7 @@ async def main():
             assert '$1.00' in str(exc) and '$5.00' in str(exc) and time.strftime('%d %b', time.gmtime(now + 7 * DAY)) in str(exc), str(exc)
         try: take(6, 'r4', now); raise AssertionError('never fits')
         except spend.OverLimit as exc: assert 'never' in str(exc) or 'lower' in str(exc), str(exc)
-        with W.db() as db: spend.release(db, 'r2')
+        with W.db() as db: spend.release(db, 'r2', time.time() + 9e9)
         assert used() == 1, 'a refused start gives its reservation back'
         out = []
 

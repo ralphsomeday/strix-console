@@ -26,6 +26,7 @@ async def main():
             assert (await post('a' * 32)).json()['id'] == jid, 'but this one is already in it'
             assert (await post('not an id')).status_code == 422
             with database() as db: db.execute("UPDATE jobs SET input_tokens=7, output_tokens=2, cost_usd=0 WHERE id=?", (jid,))
+            assert (await c.get('/status', headers=H)).json()['request_ids'] is True, 'the Console only counts runs on a Worker that says it can'
             s = (await c.get('/jobs/summary', params={'request_ids': 'a' * 32 + ',' + 'b' * 32}, headers=H)).json()
             assert len(s) == 1 and (s[0]['id'], s[0]['request_id'], s[0]['input_tokens'], s[0]['output_tokens'], s[0]['started']) == (jid, 'a' * 32, 7, 2, None), s
 

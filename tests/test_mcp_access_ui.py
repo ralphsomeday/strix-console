@@ -27,6 +27,9 @@ assert 'claude_key' in fn('ScheduleList') and 'claude_key' in fn('ScheduleDialog
 assert "t.kind==='claude'" in fn('TriggerLine')
 assert '.access-level' in css and '.source-tag.claude' in css and re.search(r'\.mcp-changes', css)
 
+assert "call('open','/api/integrations')" in card, 'the dialogs open with what runs now, not what ran when the page loaded'
+assert 'what Claude changes' in fn('SlackCard') and 'skipped' in fn('SlackCard')
+
 # The reports say how the run started.
 import sys; sys.path.insert(0, str(R))
 from app.agent_report import source_line, _meta

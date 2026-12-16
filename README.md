@@ -168,6 +168,8 @@ refused and a scheduled run is skipped, with the reason on the schedule and in S
 can turn one on only if it turned it off itself, or if its own plan edit paused it. Save or turn on a schedule in the
 Console and it is yours again, outside the limit.
 
+**Updating.** Update the Worker as well as the Console: with an older Worker, Claude's starts are refused and its schedules wait.
+
 **Changing access.** The person who made the key can raise its level or limit; anyone in the workspace can lower or revoke
 it. That turns off the key's schedules and can stop its running assessments. The card lists what Claude did last, with the
 old and new value. Refresh the connector's tools in Claude after a change of level.
