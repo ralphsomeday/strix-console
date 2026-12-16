@@ -123,6 +123,11 @@ jobs:
       - run: python tests/test_assessment_source.py
       - run: python tests/test_run_time.py
       - run: python tests/test_mcp.py
+      - run: python tests/test_mcp_access.py
+      - run: python tests/test_mcp_setup.py
+      - run: python tests/test_mcp_runs.py
+      - run: python tests/test_worker_request_id.py
+      - run: python tests/test_mcp_access_ui.py
       - run: python tests/test_favicon.py
       - run: python tests/test_release_slack.py
       - run: npm ci --no-audit --no-fund

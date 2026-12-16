@@ -3454,6 +3454,7 @@ def create_app():
 
     async def report_data(subject, workspace_id, job, job_id=None):
         job_id = job_id or job["id"]
+        job = job | {"trigger": trigger_links([job_id]).get(job_id)}
         try:
             await sync_findings(subject)
         except HTTPException:

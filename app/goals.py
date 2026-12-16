@@ -3,7 +3,6 @@ SAFETY in frontend/src/main.jsx; test_mcp_setup compares the two). Used for plan
 
 SAFETY = ("\n\nRules of engagement: do not delete data, submit payments, send messages or emails to real people, or run "
           "denial-of-service tests.")
-RULES = "Rules of engagement:"
 
 GOALS = {
     "full": {"title": "Full check of my web app", "mode": "standard", "minutes": 60, "turns": 500,

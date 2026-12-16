@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.23.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.24.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -48,6 +48,7 @@ An independent private-team interface for authorized Strix assessments, with Key
   beside Accepted risk, and "Highest open findings" lists the five most severe open findings.
 - **Step through findings (0.14.11):** a finding opened from Findings or from an assessment has previous/next arrows (and the ←/→ keys) to move through the list without closing it.
 - **Copilot knows the page you are on (0.14.10):** on an assessment it sees its status, budget, time limit, steps per agent, live progress and findings; on Findings it sees the list and the finding you opened. It can open pages for you and propose that page's actions (raise the budget, stop the assessment, change a finding's status) as a card you click.
+- **Claude sets up and runs assessments (0.24.0):** give an access key more than findings. With "setup", Claude creates and edits applications, environments and assessment plans; with "runs", it also starts and stops assessments and keeps schedules, within a weekly spending limit you set. Every change is listed with its old and new value.
 - **Claude reads and updates findings (0.23.0):** the Console is an MCP server. Create an access key in Settings → Integrations, add it to Claude as a connector, and Claude can read reports and mark findings open, fixed or false positive. See "Claude (MCP)" below.
 - **How long each assessment took (0.22.0):** the assessment page, the PDF report and the report for an AI agent show when it started, when it ended and the duration. Time in the queue is left out; runs from before 0.22.0 have no recorded start, so theirs is approximate.
 - **Where each assessment came from (0.21.0):** every assessment shows whether it was started by hand, by a schedule or from CI. Filter the Assessments list by source (All, Manual, Scheduled, CI, with counts) or group it by source; the address keeps the view, so a refresh or a shared link shows the same list.
@@ -137,7 +138,7 @@ reproduce (anyone who can read the issue sees how to exploit it). Create the key
 Deliveries are queued: if Slack or Linear is down they are retried (after 1, 5, 15 and 60 minutes, then every 6 hours
 for a day). A revoked key or removed webhook stops the queue and the card says "Needs reconnecting".
 
-## Claude (MCP) (0.23.0)
+## Claude (MCP) (0.23.0, access levels 0.24.0)
 
 The Console serves MCP (Streamable HTTP) at `PUBLIC_BASE_URL/mcp`, in the same service: nothing extra to deploy or set.
 
@@ -147,12 +148,37 @@ request headers, pick `authorization` and type `Bearer ` before the key). On Tea
 organization, and everyone who uses the connector uses that key. In Claude Code, set the key as an environment variable
 and add it with `claude mcp add --transport http strix "$URL" --header "Authorization: Bearer $STRIX_MCP_KEY"`.
 
-**What Claude can do:** list assessments, read a report, list and read findings, and update up to 50 findings at once to
+**Access levels.** Each key has one, and Claude only sees the tools of its level:
+
+| Level | Claude can |
+|---|---|
+| Findings (default, and every key from 0.23.0) | Read reports and findings; mark findings open, fixed or false positive |
+| Findings and setup | Also create and change applications, environments and assessment plans, and turn schedules off. It can't start anything |
+| Findings, setup and runs | Also start, follow and stop assessments, and create, change and turn on schedules, within a weekly limit |
+
+So with the last level you can ask: "Create the application Customer portal with a Staging environment, make an access
+control plan for it and test it every Wednesday and Sunday at 7:00."
+
+**The weekly limit** is in dollars per rolling 7 days, for what Claude starts and for the schedules it keeps. A queued or
+running assessment counts its full budget, a finished one what it cost, or its full budget when the cost isn't known. Your
+own budget ceiling still applies to each one. One key per workspace can have this level. Over the limit, a start is
+refused and a scheduled run is skipped, with the reason on the schedule and in Slack.
+
+**Schedules.** Claude keeps the schedules of the person who made the key, never a colleague's or one that CI can start. It
+can turn one on only if it turned it off itself, or if its own plan edit paused it. Save or turn on a schedule in the
+Console and it is yours again, outside the limit.
+
+**Changing access.** The person who made the key can raise its level or limit; anyone in the workspace can lower or revoke
+it. That turns off the key's schedules and can stop its running assessments. The card lists what Claude did last, with the
+old and new value. Refresh the connector's tools in Claude after a change of level.
+
+**Findings.** Claude can list assessments, read a report, list and read findings, and update up to 50 findings at once to
 open, fixed or false positive. The last two need a note (the pull request, or why it is not real). Findings show "Claude
 (key of <operator>)", linked Linear issues move, and Slack gets one line per batch with the titles Claude dismissed.
 
-**What it can't do:** start or stop assessments, spend budget, accept a risk, change a finding a person accepted or
-dismissed, delete anything, or read personas, passwords, model keys and settings. There is no tool for it.
+**What no key can do:** add an allowed host, raise a budget ceiling, accept a risk, change a finding a person accepted or
+dismissed, delete or archive anything, read passwords or model keys, create personas, or run a plan with a GitHub
+repository. There is no tool for it, so a tested page that tries to steer Claude can't reach it either.
 
 **A wrong dismissal doesn't hide a hole.** The next assessment tests a false positive set by Claude once more, and it
 reopens if it still reproduces. One set by a person keeps its meaning: do not report again. A fix that doesn't hold
@@ -160,7 +186,7 @@ reopens as before.
 
 **The key.** Stored as a hash, for one workspace, limited to 120 calls a minute; calls are recorded for 30 days. It acts
 as the operator who created it and pauses when they haven't signed in for 30 days. Revoke it on the same card. Anyone
-holding it can read how to exploit that workspace's open findings, so treat it like a password.
+holding it can read how to exploit that workspace's open findings and do what its level allows, so treat it like a password.
 
 **Behind a firewall or IP allowlist.** Claude's connectors call from Anthropic's servers, not from your computer. Let
 Anthropic's published outbound addresses reach the path `/mcp` only, and keep the rest of the Console closed. Those

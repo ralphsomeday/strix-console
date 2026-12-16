@@ -16,6 +16,7 @@ from fpdf.fonts import FontFace, TextStyle
 from markdown_it import MarkdownIt
 
 from .run_time import duration_line, run_time
+from .agent_report import source_line
 
 FONT_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",)
 _ASCII = {"→": "->", "←": "<-", "—": "-", "–": "-", "‘": "'", "’": "'", "“": '"',
@@ -161,7 +162,7 @@ def _cover_html(job: dict, summary: dict | None = None) -> str:
         cover += '<table width="100%" border="0" cellpadding="3"><thead><tr>' + "".join(
             f'<th width="20%" align="center" bgcolor="{SEVERITY_TINT[s.capitalize()]}">{n} {s.capitalize()}</th>'
             for s, n in counts.items()) + "</tr></thead></table>"
-    rows = [("Targets", targets), ("Started", started), ("Ended", ended), ("Duration", duration_line(job)),
+    rows = [("Targets", targets), ("Started by", source_line(job)), ("Started", started), ("Ended", ended), ("Duration", duration_line(job)),
             ("Status", str(job.get("status", "-")).replace("_", " ").capitalize()),
             ("Goal", _goal_title(job.get("goal"))), ("Scan depth", str(job.get("mode", "-")).capitalize()),
             ("Model", job.get("configured_model") or "-"),
