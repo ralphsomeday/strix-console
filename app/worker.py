@@ -628,9 +628,20 @@ def create_app():
 
     @app.post("/jobs", status_code=202)
     def launch(request: Request, payload: dict = Body(...)):
-        """Body is the scan, or {"scan": ..., "persona_bundle": [...]}; persona secrets are sealed with the other credentials."""
+        """Body is the scan, or {"scan": ..., "persona_bundle": [...]}; persona secrets are sealed with the other credentials.
+        With a "request_id" a repeated start (the answer got lost) returns the job it already queued."""
         owner = auth(request)
         workspace = workspace_of(request)
+        request_id = payload.get("request_id")
+        if request_id is not None and not (isinstance(request_id, str) and re.fullmatch(r"[0-9a-f]{32}", request_id)):
+            raise HTTPException(422, "Invalid request id")
+
+        def queued_before():
+            with database() as c:
+                found = request_id and c.execute("SELECT id FROM jobs WHERE request_id=?", (request_id,)).fetchone()
+            return public(row(found["id"], owner)) if found else None
+        if again := queued_before():
+            return again
         try:
             scan = ScanInput.model_validate(payload["scan"] if "scan" in payload else payload)
             bundle = [PersonaSecret.model_validate(p).model_dump(exclude_none=True) for p in payload.get("persona_bundle") or []]
@@ -665,21 +676,24 @@ def create_app():
                 raise HTTPException(403, "Repository access token missing")
             uid = 10000 + secrets.randbelow(2**30 - 10000)  # UNIQUE; a collision fails this launch, never shares a uid
             configured_model = credentials["llm_model"] if credentials["llm_key"] else os.getenv("STRIX_LLM")
-            c.execute("INSERT INTO jobs (id,owner,scan,status,created,scanner_uid,configured_model,budget_usd,workspace_id) VALUES (?,?,?,?,?,?,?,?,?)",
-                      (job_id, owner, scan.model_dump_json(), "queued", time.time(), uid, configured_model or None, scan.budget_usd, workspace))
-            c.execute("INSERT INTO job_credentials VALUES (?,?,?)",
-                      (job_id, job_seal.encrypt(json.dumps(credentials).encode()), time.time()))
-        return public(row(job_id, owner))
+            inserted = c.execute("INSERT INTO jobs (id,owner,scan,status,created,scanner_uid,configured_model,budget_usd,workspace_id,request_id) VALUES (?,?,?,?,?,?,?,?,?,?) "
+                                 "ON CONFLICT (request_id) WHERE request_id IS NOT NULL DO NOTHING RETURNING id",
+                                 (job_id, owner, scan.model_dump_json(), "queued", time.time(), uid, configured_model or None, scan.budget_usd, workspace, request_id)).fetchone()
+            if inserted:
+                c.execute("INSERT INTO job_credentials VALUES (?,?,?)",
+                          (job_id, job_seal.encrypt(json.dumps(credentials).encode()), time.time()))
+        return public(row(job_id, owner)) if inserted else queued_before()
 
     @app.get("/jobs/summary")
-    def jobs_summary(request: Request, ids: str = Query("", max_length=200 * 33)):
-        """Status, end and cost of the given jobs, for the Console's Overview (ids come from the Console's own records)."""
+    def jobs_summary(request: Request, ids: str = Query("", max_length=200 * 33), request_ids: str = Query("", max_length=200 * 33)):
+        """Status, times and cost of the given jobs, also found by the request id of their start (ids come from the Console's own records)."""
         auth(request)
-        wanted = [i for i in ids.split(",") if re.fullmatch(r"[0-9a-f]{32}", i)][:200]
-        if not wanted:
+        wanted, asked = ([i for i in text.split(",") if re.fullmatch(r"[0-9a-f]{32}", i)][:200] for text in (ids, request_ids))
+        if not wanted and not asked:
             return []
         with database() as c:
-            return [dict(r) for r in c.execute("SELECT id, status, ended, cost_usd FROM jobs WHERE id = ANY(?)", (wanted,))]
+            return [dict(r) for r in c.execute("SELECT id, status, started, ended, cost_usd, input_tokens, output_tokens, request_id FROM jobs "
+                                               "WHERE id = ANY(?) OR request_id = ANY(?)", (wanted, asked))]
 
     @app.get("/jobs/count")
     def jobs_count(request: Request, workspace: str = Query(..., max_length=64)):

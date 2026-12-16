@@ -58,7 +58,8 @@ def _why(budget, limit, taken, rows, now):
 
 
 def started(c, request_id, job_id):
-    c.execute("UPDATE mcp_runs SET job_id=? WHERE request_id=?", (job_id, request_id))
+    """The Worker queued it. Returns the run the first time, so what follows from a start happens once."""
+    return c.execute("UPDATE mcp_runs SET job_id=? WHERE request_id=? AND job_id IS NULL RETURNING *", (job_id, request_id)).fetchone()
 
 
 def release(c, request_id):
@@ -76,7 +77,7 @@ def cost_of(job, budget):
     cost, tokens = job.get("cost_usd"), (job.get("input_tokens") or 0) + (job.get("output_tokens") or 0)
     if cost is None:
         return 0.0 if "started" in job and job["started"] is None else None  # cancelled while it waited in the queue
-    if not cost and tokens:
+    if not cost and (tokens or "input_tokens" not in job):
         return None  # a model without a known price reports $0
     return min(float(cost), budget)
 

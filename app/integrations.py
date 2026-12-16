@@ -118,6 +118,10 @@ def slack_schedule_paused(name: str, reason: str, link: str) -> dict:
     return _message(f"⏸ {name} paused: {reason}", [], link, "Open Applications")
 
 
+def slack_schedule_skipped(name: str, reason: str, link: str) -> dict:
+    return _message(f"⏭ {name} skipped this time: {reason}", [], link, "Open Applications")
+
+
 def _plain(text) -> str:
     """Text from a tested site inside a Slack message: no mentions, links or formatting of its own."""
     return str(text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")[:160]
