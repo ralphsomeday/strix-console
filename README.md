@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.22.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.23.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -48,6 +48,7 @@ An independent private-team interface for authorized Strix assessments, with Key
   beside Accepted risk, and "Highest open findings" lists the five most severe open findings.
 - **Step through findings (0.14.11):** a finding opened from Findings or from an assessment has previous/next arrows (and the ←/→ keys) to move through the list without closing it.
 - **Copilot knows the page you are on (0.14.10):** on an assessment it sees its status, budget, time limit, steps per agent, live progress and findings; on Findings it sees the list and the finding you opened. It can open pages for you and propose that page's actions (raise the budget, stop the assessment, change a finding's status) as a card you click.
+- **Claude reads and updates findings (0.23.0):** the Console is an MCP server. Create an access key in Settings → Integrations, add it to Claude as a connector, and Claude can read reports and mark findings open, fixed or false positive. See "Claude (MCP)" below.
 - **How long each assessment took (0.22.0):** the assessment page, the PDF report and the report for an AI agent show when it started, when it ended and the duration. Time in the queue is left out; runs from before 0.22.0 have no recorded start, so theirs is approximate.
 - **Where each assessment came from (0.21.0):** every assessment shows whether it was started by hand, by a schedule or from CI. Filter the Assessments list by source (All, Manual, Scheduled, CI, with counts) or group it by source; the address keeps the view, so a refresh or a shared link shows the same list.
 - **Your coding agent's reply, recorded in one click (0.20.0):** an assessment's findings carry the IDs its reports use (F-1, F-2 ...). Give a coding agent the report for an AI agent and the prompt from **Copy prompt for your coding agent**; paste its reply (`F-3 | fixed | what changed`) into Copilot on the assessment, and it proposes every finding's status and note in one card that you apply with one click.
@@ -55,7 +56,7 @@ An independent private-team interface for authorized Strix assessments, with Key
 - **Copilot works inside dialogs:** with a plan, environment or persona dialog open, Copilot opens beside it and can fill every field, including a plan's skills.
 - **Each assessment lists its findings** under Findings on its page, with their current status; a row opens the same detail as on the Findings page.
 - **Deleting assessments.** In **Archived**, select finished assessments and choose **Delete selected**. After a confirmation, the Worker removes the report, logs, step map, stored results and run folder for everyone, and records who deleted it. Only archived, finished assessments can be deleted. Tracked findings keep their history; the deleted run shows as *Assessment deleted*.
-- **The agent learns from earlier runs.** When an environment is assessed with a plan, the instructions sent to Strix end with a short brief of what earlier assessments of that environment found and what the team decided: still open (re-confirm briefly), fixed with its note (verify the fix and try to bypass it), accepted risk and false positives (do not report again). It is bounded to 3,000 characters, never shortens the plan's own instructions, and appears in the run's configuration. Turn off **Brief the agent on earlier findings** in a plan for a fresh-eyes test. Notes you write on findings go to the model provider with the run.
+- **The agent learns from earlier runs.** When an environment is assessed with a plan, the instructions sent to Strix end with a short brief of what earlier assessments of that environment found and what the team decided: still open (re-confirm briefly), fixed with its note (verify the fix and try to bypass it), accepted risk and false positives (do not report again). False positives set by Claude are the exception: the agent tests each once more. It is bounded to 6,000 characters, never shortens the plan's own instructions, and appears in the run's configuration. Turn off **Brief the agent on earlier findings** in a plan for a fresh-eyes test. Notes you write on findings go to the model provider with the run.
 
 ## Applications, environments, plans and personas
 
@@ -135,6 +136,36 @@ reproduce (anyone who can read the issue sees how to exploit it). Create the key
 
 Deliveries are queued: if Slack or Linear is down they are retried (after 1, 5, 15 and 60 minutes, then every 6 hours
 for a day). A revoked key or removed webhook stops the queue and the card says "Needs reconnecting".
+
+## Claude (MCP) (0.23.0)
+
+The Console serves MCP (Streamable HTTP) at `PUBLIC_BASE_URL/mcp`, in the same service: nothing extra to deploy or set.
+
+**Connect.** In **Settings → Integrations → Claude (MCP)**, create an access key; it is shown once. In Claude, add a
+custom connector with the URL and the key (choose API key, sent as `Authorization: Bearer`; if Claude only offers
+request headers, pick `authorization` and type `Bearer ` before the key). On Team and Enterprise an owner adds it for the
+organization, and everyone who uses the connector uses that key. In Claude Code, set the key as an environment variable
+and add it with `claude mcp add --transport http strix "$URL" --header "Authorization: Bearer $STRIX_MCP_KEY"`.
+
+**What Claude can do:** list assessments, read a report, list and read findings, and update up to 50 findings at once to
+open, fixed or false positive. The last two need a note (the pull request, or why it is not real). Findings show "Claude
+(key of <operator>)", linked Linear issues move, and Slack gets one line per batch with the titles Claude dismissed.
+
+**What it can't do:** start or stop assessments, spend budget, accept a risk, change a finding a person accepted or
+dismissed, delete anything, or read personas, passwords, model keys and settings. There is no tool for it.
+
+**A wrong dismissal doesn't hide a hole.** The next assessment tests a false positive set by Claude once more, and it
+reopens if it still reproduces. One set by a person keeps its meaning: do not report again. A fix that doesn't hold
+reopens as before.
+
+**The key.** Stored as a hash, for one workspace, limited to 120 calls a minute; calls are recorded for 30 days. It acts
+as the operator who created it and pauses when they haven't signed in for 30 days. Revoke it on the same card. Anyone
+holding it can read how to exploit that workspace's open findings, so treat it like a password.
+
+**Behind a firewall or IP allowlist.** Claude's connectors call from Anthropic's servers, not from your computer. Let
+Anthropic's published outbound addresses reach the path `/mcp` only, and keep the rest of the Console closed. Those
+addresses are shared by every Claude customer, so the key stays the real lock. See
+https://platform.claude.com/docs/en/api/ip-addresses. Claude Code calls from the machine it runs on.
 
 ## Persona inboxes
 

@@ -118,6 +118,21 @@ def slack_schedule_paused(name: str, reason: str, link: str) -> dict:
     return _message(f"⏸ {name} paused: {reason}", [], link, "Open Applications")
 
 
+def _plain(text) -> str:
+    """Text from a tested site inside a Slack message: no mentions, links or formatting of its own."""
+    return str(text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")[:160]
+
+
+def slack_claude(counts: dict, dismissed: list, link: str) -> dict:
+    """Claude changed findings over MCP: one line per batch, and the titles it dismissed, so a person can disagree."""
+    total = sum(counts.values())
+    said = [f"{n} {label}" for n, label in ((counts.get("fixed", 0), "fixed"), (counts.get("false_positive", 0), "false positive"), (counts.get("open", 0), "open")) if n]
+    lines = [f"• Dismissed as a false positive: {_plain(t)}" for t in dismissed[:5]]
+    if len(dismissed) > 5:
+        lines.append(f"… and {len(dismissed) - 5} more")
+    return _message(f"🤖 Claude updated {total} finding{'s' if total != 1 else ''}: {', '.join(said)}", lines, link, "Open Findings")
+
+
 def slack_release(latest: str, current: str, notes_url: str, how_to_url: str) -> dict:
     """A newer Strix Console is out: what to click in Railway, and where the notes and steps are."""
     text = f"🆕 Strix Console {latest} is available (this Console runs {current})"

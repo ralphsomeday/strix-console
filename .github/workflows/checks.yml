@@ -122,6 +122,7 @@ jobs:
       - run: python tests/test_copilot_tool_schemas.py
       - run: python tests/test_assessment_source.py
       - run: python tests/test_run_time.py
+      - run: python tests/test_mcp.py
       - run: python tests/test_favicon.py
       - run: python tests/test_release_slack.py
       - run: npm ci --no-audit --no-fund

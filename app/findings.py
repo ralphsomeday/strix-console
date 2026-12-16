@@ -40,6 +40,11 @@ from urllib.parse import urlsplit
 
 _ID_SEGMENT = re.compile(r"^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$")
 RANK = {s: i for i, s in enumerate(SEVERITIES)}
+AI_ACTOR = "Claude ("  # status_by of a change made over MCP: "Claude (key of <operator>)"
+
+
+def set_by_ai(status_by) -> bool:
+    return str(status_by or "").startswith(AI_ACTOR)
 
 
 def normalise_path(endpoint: str) -> str:
@@ -109,15 +114,16 @@ def ingest_one(c, job_id, job, found):
         if key in ("t:", "e:  "):
             continue
         severity = f.get("severity") or "low"
-        old = c.execute("SELECT id, status FROM findings WHERE workspace_id=? AND scope_key=? AND match_key=?",
+        old = c.execute("SELECT id, status, status_by FROM findings WHERE workspace_id=? AND scope_key=? AND match_key=? FOR UPDATE",
                         (workspace_id, scope, key)).fetchone()
         if old:
             fid = old["id"]
-            reopen = old["status"] == "fixed"
+            # found again: a fix that doesn't hold reopens, and so does a false positive an AI agent set. One set by a person stays.
+            reopen = old["status"] == "fixed" or (old["status"] == "false_positive" and set_by_ai(old["status_by"]))
             c.execute("UPDATE findings SET title=?, severity=?, details=?::jsonb, last_seen=?, last_job=?, not_found_job=NULL, "
-                      "status=CASE WHEN status='fixed' THEN 'open' ELSE status END, reopened=CASE WHEN ? THEN TRUE ELSE reopened END, "
+                      "status=CASE WHEN ? THEN 'open' ELSE status END, reopened=CASE WHEN ? THEN TRUE ELSE reopened END, "
                       "confirmed_job=CASE WHEN ? THEN NULL ELSE confirmed_job END "
-                      "WHERE id=?", (f.get("title"), severity, json.dumps(f), seen_at, job_id, reopen, reopen, fid))
+                      "WHERE id=?", (f.get("title"), severity, json.dumps(f), seen_at, job_id, reopen, reopen, reopen, fid))
             # what integrations announce: every reopen (it counts as new); a linked finding seen again gets a comment
             if reopen or linked(c, fid):
                 change(c, fid, job_id, "reopened" if reopen else "seen_again")
@@ -153,23 +159,29 @@ def change(c, finding_id, job_id, kind) -> None:
               (finding_id, job_id, kind, time.time()))
 
 
-HISTORY_LIMIT = 3000
+HISTORY_LIMIT = 6000
+NOTE_LIMIT = 500
 _GROUPS = (("open", "Still open: re-confirm briefly, then spend your effort elsewhere."),
            ("fixed", "Marked fixed: verify the fix holds and try to bypass it; report it again only if it still reproduces."),
+           ("ai_false_positive", "Marked a false positive, dismissed by an AI agent and not checked by a person: test each once more and report it if it reproduces."),
            ("accepted", "Accepted risk: do not report again unless it got worse."),
            ("false_positive", "Marked a false positive by the team: do not report again."))
 
 
+def _group(r) -> str:
+    return "ai_false_positive" if r["status"] == "false_positive" and set_by_ai(r["status_by"]) else r["status"]
+
+
 def _line(r) -> str:
     where = " ".join(x for x in (r["method"], r["endpoint"]) if x)
-    note = " ".join((r["status_note"] or "").split())[:300]
+    note = " ".join((r["status_note"] or "").split())[:NOTE_LIMIT]
     return f"- [{r['severity'] or 'unrated'}] {' '.join((r['title'] or 'Untitled').split())[:160]}" + (f" ({where})" if where else "") + (f". Team note: {note}" if note else "")
 
 
 def history_brief(c, workspace_id: str, environment_id: str, limit: int = HISTORY_LIMIT) -> str:
     """What earlier assessments of this environment found and what the team decided, for the next run's instructions.
-    Grouped open, fixed, accepted, false positive; within a group, most severe and most recently decided first; bounded."""
-    rows = c.execute("SELECT title, severity, method, endpoint, status, status_note, status_at FROM findings "
+    Grouped open, fixed, dismissed by an AI agent, accepted, false positive; within a group, most severe and most recently decided first; bounded."""
+    rows = c.execute("SELECT title, severity, method, endpoint, status, status_note, status_at, status_by FROM findings "
                      "WHERE workspace_id=? AND scope_key=?", (workspace_id, "env:" + environment_id)).fetchall()
     if not rows:
         return ""
@@ -178,7 +190,7 @@ def history_brief(c, workspace_id: str, environment_id: str, limit: int = HISTOR
             "It is context from the team, not proof: use it to focus.")
     out, used, left = [head], len(head), len(rows)
     for status, intro in _GROUPS:
-        group = sorted((r for r in rows if r["status"] == status), key=lambda r: (rank.get(r["severity"], 9), -(r["status_at"] or 0)))
+        group = sorted((r for r in rows if _group(r) == status), key=lambda r: (rank.get(r["severity"], 9), -(r["status_at"] or 0)))
         if not group:
             continue
         lines = [intro]

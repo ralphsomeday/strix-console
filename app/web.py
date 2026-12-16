@@ -34,11 +34,13 @@ from . import integrations, linear, slack
 from . import run_events
 from .integrations import IntegrationError
 from . import logos
+from . import mcp
 from .provider_options import azure_options
 from .model_guidance import guidance
-from .updates import update_status
-from .agent_report import compose, report_refs, overview as report_overview
+from .updates import read_version, update_status
+from .agent_report import compose, one_finding, report_refs, overview as report_overview
 from . import schedules
+from .run_time import duration_text, run_time
 from .report_pdf import render_pdf
 from .common import FingerprintInput, ScanInput, database, enforce_scope, max_agent_turns, max_scan_minutes, require_secret, session_idle_seconds, security_headers
 from .migrations import WEB_MIGRATIONS, apply
@@ -154,6 +156,10 @@ class FindingStatus(BaseModel):
 class SlackIn(BaseModel):
     url: str = Field(min_length=1, max_length=300)
     channel_label: str = Field(default="", max_length=80)
+
+
+class McpKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
 
 
 class LinearKey(BaseModel):
@@ -325,6 +331,11 @@ def create_app():
         with database() as c:
             row = c.execute("SELECT display_name FROM operator_profiles WHERE subject=?", (subject,)).fetchone()
         return row["display_name"] if row else "Operator"
+    def status_author(status_by):
+        """Who set a finding's status: an operator by name, or "Linear: ..." and "Claude (...)" as stored."""
+        if not status_by or status_by.startswith("Linear: ") or tracked.set_by_ai(status_by):
+            return status_by or None
+        return operator_name(status_by)
     def workspace_hosts(workspace_id="default"):
         """A workspace's allowed hosts; NULL (only ever on 'default') falls back to SCAN_ALLOWED_HOSTS as before 0.13."""
         row = workspace_row(workspace_id)
@@ -762,6 +773,8 @@ def create_app():
             if c.execute("SELECT count(*) AS n FROM workspaces").fetchone()["n"] <= 1:
                 raise HTTPException(409, "Keep at least one workspace")
             c.execute("DELETE FROM operator_workspace WHERE workspace_id=?", (workspace_id,))
+            c.execute("DELETE FROM mcp_calls WHERE key_id IN (SELECT id FROM mcp_keys WHERE workspace_id=?)", (workspace_id,))
+            c.execute("DELETE FROM mcp_keys WHERE workspace_id=?", (workspace_id,))
             c.execute("DELETE FROM workspaces WHERE id=?", (workspace_id,))
         return {"deleted": workspace_id}
 
@@ -2073,7 +2086,7 @@ def create_app():
             confirmed = {"job_id": r["confirmed_job"], "at": at and (at.get("seen") or at.get("created"))}
         return view | {"linear_available": bool(ing), "fix_confirmed": confirmed,
                                   "details": r["details"], "status_note": r["status_note"], "status_at": r["status_at"],
-                                  "status_by": (r["status_by"] if r["status_by"].startswith("Linear: ") else operator_name(r["status_by"])) if r["status_by"] else None, "occurrences": seen,
+                                  "status_by": status_author(r["status_by"]), "occurrences": seen,
                                   "occurrence_count": r["occurrences"], "first_job": r["first_job"], "first_job_deleted": first_deleted, "not_found_job": r["not_found_job"]}
 
     # --- Integrations: one Slack channel and one Linear team per workspace (secrets sealed, never returned) ---
@@ -2092,7 +2105,7 @@ def create_app():
         return row
 
     def public_integrations(workspace_id):
-        out = {"slack": {"connected": False}, "linear": {"connected": False}}
+        out = {"slack": {"connected": False}, "linear": {"connected": False}, "mcp": public_mcp(workspace_id)}
         with database() as c:
             for r in c.execute("SELECT kind, settings, connected_at, connected_by, last_ok, last_error FROM integrations "
                                "WHERE workspace_id=? AND enabled AND sealed IS NOT NULL", (workspace_id,)):
@@ -2382,6 +2395,8 @@ def create_app():
         p, event = row["payload"], row["event"]
         if event == "release":
             return integrations.slack_release(p["latest"], p["current"], p["notes_url"], p["how_to_url"])
+        if event == "claude_updates":
+            return integrations.slack_claude(p["counts"], p["dismissed"], p["link"])
         if event == "schedule_paused":
             return integrations.slack_schedule_paused(p["name"], p["reason"], p["link"])
         if event == "run_quiet":
@@ -2573,16 +2588,21 @@ def create_app():
                       "AND done_at IS NULL AND payload->>'finding_id'=? AND queued_at<=?", (now, link["finding_id"], now))
         return {"ok": True}
 
+    def write_status(c, workspace_id, finding_id, status, note, by, name):
+        """A person's or Claude's decision on a finding; the linked Linear issue follows. None when it isn't in this workspace."""
+        row = c.execute("UPDATE findings SET status=?, status_note=?, status_by=?, status_at=?, confirmed_job=NULL, "
+                        "reopened=CASE WHEN ?='open' THEN FALSE ELSE reopened END WHERE id=? AND workspace_id=? RETURNING id",
+                        (status, note, by, time.time(), status, finding_id, workspace_id)).fetchone()
+        if row:
+            move_linear(c, workspace_id, finding_id, status, name, note)
+        return row
+
     @app.put("/api/findings/{finding_id}/status")
     async def set_finding_status(request: Request, finding_id: str, data: FindingStatus):
         user = identity(request, True)
         ws = current_workspace(request, user)
         with database() as c:
-            row = c.execute("UPDATE findings SET status=?, status_note=?, status_by=?, status_at=?, confirmed_job=NULL, "
-                            "reopened=CASE WHEN ?='open' THEN FALSE ELSE reopened END WHERE id=? AND workspace_id=? RETURNING id",
-                            (data.status, data.note.strip(), user["subject"], time.time(), data.status, finding_id, ws["id"])).fetchone()
-            if row:
-                move_linear(c, ws["id"], finding_id, data.status, operator_name(user["subject"]), data.note.strip())
+            row = write_status(c, ws["id"], finding_id, data.status, data.note.strip(), user["subject"], operator_name(user["subject"]))
         if not row:
             raise HTTPException(404, "Finding not found")
         return await finding_detail(request, finding_id, sync=False)
@@ -2624,23 +2644,229 @@ def create_app():
         r = await worker("GET", "/jobs/" + job_id + "/report", user["subject"])
         return Response(r.content, media_type="text/markdown", headers={"Content-Disposition": 'attachment; filename="strix-report.md"'})
 
+    # --- MCP: Claude reads and updates this workspace's findings with an access key (0.23.0) ---
+    def public_mcp(workspace_id):
+        now = time.time()
+        with database() as c:
+            keys = [dict(r) for r in c.execute("SELECT k.id, k.name, k.hint, k.created, k.last_used, p.display_name, p.last_sign_in FROM mcp_keys k "
+                                               "LEFT JOIN operator_profiles p ON p.subject=k.created_by WHERE k.workspace_id=? AND k.revoked IS NULL "
+                                               "ORDER BY k.created, k.id", (workspace_id,))]
+        return {"url": hooks_base + "/mcp", "reachable": hooks_reachable,
+                "keys": [{k: r[k] for k in ("id", "name", "hint", "created", "last_used")} | {"created_by_name": r["display_name"] or "Operator",
+                          "paused": (r["last_sign_in"] or 0) < now - mcp.AWAY_SECONDS} for r in keys]}
+
+    @app.post("/api/integrations/mcp/keys")
+    def create_mcp_key(request: Request, data: McpKeyIn):
+        user = identity(request, True)
+        ws = current_workspace(request, user)
+        name = " ".join(data.name.split())
+        if not name:
+            raise HTTPException(422, "Give the key a name, such as Claude")
+        key, digest, hint = mcp.new_key()
+        with database() as c:
+            c.execute("SELECT id FROM workspaces WHERE id=? FOR UPDATE", (ws["id"],))
+            if c.execute("SELECT count(*) AS n FROM mcp_keys WHERE workspace_id=? AND revoked IS NULL", (ws["id"],)).fetchone()["n"] >= mcp.KEYS_PER_WORKSPACE:
+                raise HTTPException(409, f"At most {mcp.KEYS_PER_WORKSPACE} keys: revoke one you no longer use")
+            c.execute("INSERT INTO mcp_keys (id, workspace_id, name, key_hash, hint, created_by, created) VALUES (?,?,?,?,?,?,?)",
+                      (uuid.uuid4().hex, ws["id"], name, digest, hint, user["subject"], time.time()))
+        return {"key": key, "url": hooks_base + "/mcp", "integrations": public_integrations(ws["id"])}
+
+    @app.delete("/api/integrations/mcp/keys/{key_id}")
+    def revoke_mcp_key(request: Request, key_id: str):
+        user = identity(request, True)
+        ws = current_workspace(request, user)
+        with database() as c:
+            row = c.execute("UPDATE mcp_keys SET revoked=?, revoked_by=? WHERE id=? AND workspace_id=? AND revoked IS NULL RETURNING id",
+                            (time.time(), user["subject"], key_id, ws["id"])).fetchone()
+        if not row:
+            raise HTTPException(404, "Key not found")
+        return public_integrations(ws["id"])
+
+    def mcp_access(request):
+        """The key behind a call. Wrong, revoked and paused keys all get the same 401."""
+        key = mcp.bearer(request.headers.get("authorization", ""))
+        row, now = None, time.time()
+        if key.startswith("strix_mcp_") and len(key) < 200:
+            with database() as c:
+                row = c.execute("SELECT k.*, p.display_name FROM mcp_keys k JOIN workspaces w ON w.id=k.workspace_id JOIN operator_profiles p ON p.subject=k.created_by "
+                                "WHERE k.key_hash=? AND k.revoked IS NULL AND p.last_sign_in>=?", (mcp.key_hash(key), now - mcp.AWAY_SECONDS)).fetchone()
+        if not row:
+            raise HTTPException(401, "Invalid access key", headers={"WWW-Authenticate": 'Bearer realm="Strix Console"'})
+        return dict(row)
+
+    def record_mcp_call(access, call):
+        """Every call is kept for 30 days and counted: the rate limit holds across Console copies."""
+        now = time.time()
+        with database() as c:
+            c.execute("UPDATE mcp_keys SET last_used=? WHERE id=?", (now, access["id"]))  # also makes one key's calls count one after the other
+            if c.execute("SELECT count(*) AS n FROM mcp_calls WHERE key_id=? AND at>?", (access["id"], now - 60)).fetchone()["n"] >= mcp.CALLS_PER_MINUTE:
+                raise HTTPException(429, "Too many calls: wait a minute", headers={"Retry-After": "60"})
+            c.execute("INSERT INTO mcp_calls (key_id, at, call) VALUES (?,?,?)", (access["id"], now, call))
+            c.execute("DELETE FROM mcp_calls WHERE key_id=? AND at<?", (access["id"], now - 30 * 86400))
+
+    def mcp_day(at):
+        return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at)) if at else None
+
+    def mcp_finding(r, ref=None):
+        return {k: v for k, v in {
+            "id": r["id"], "ref": ref, "title": r["title"], "severity": r["severity"], "status": r["status"], "note": r["status_note"],
+            "set_by": status_author(r["status_by"]), "set_at": mcp_day(r["status_at"]), "reopened": r["reopened"] or None,
+            "not_found_by_latest_run": True if r["not_found_job"] else None, "application": r["application"], "environment": r["environment"],
+            "where": " ".join(x for x in (r["method"], r["endpoint"]) if x), "first_seen": mcp_day(r["first_seen"]), "last_seen": mcp_day(r["last_seen"]),
+            "times_seen": r["occurrences"], "last_assessment": r["last_job"], "linear": r.get("linear_key")}.items() if v not in (None, "")}
+
+    async def mcp_job(access, job_id):
+        """One of this workspace's assessments. Another workspace's reads exactly like one that doesn't exist."""
+        job = None
+        if re.fullmatch(r"[a-f0-9]{32}", job_id):
+            try:
+                job = (await worker("GET", "/jobs/" + job_id, access["created_by"])).json()
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise mcp.ToolError("The scan worker is unavailable: try again in a minute") from None
+        if not isinstance(job, dict) or (job.get("workspace_id") or "default") != access["workspace_id"]:
+            raise mcp.ToolError("No such assessment in this workspace. Use list_assessments for the ids.")
+        return job
+
+    async def mcp_list_assessments(access, args):
+        try:
+            items = (await worker("GET", "/jobs?archived=false", access["created_by"], workspace=access["workspace_id"])).json()
+        except HTTPException:
+            raise mcp.ToolError("The scan worker is unavailable: try again in a minute") from None
+        items = [j for j in items if (j.get("workspace_id") or "default") == access["workspace_id"]]
+        items = sorted(items, key=lambda j: (-(j.get("created") or 0), j["id"]))[:args.get("limit", 20)]
+        ids = [j["id"] for j in items]
+        links, how = environment_links(ids), trigger_links(ids)
+        with database() as c:
+            counts = {r["job_id"]: r for r in c.execute("SELECT o.job_id, count(*) AS n, count(*) FILTER (WHERE f.status='open') AS open FROM finding_occurrences o "
+                                                        "JOIN findings f ON f.id=o.finding_id WHERE f.workspace_id=? AND o.job_id = ANY(?) GROUP BY o.job_id",
+                                                        (access["workspace_id"], ids))}
+        out = []
+        for j in items:
+            link, trigger, ran, n = links.get(j["id"]) or {}, how.get(j["id"]) or {"kind": "manual"}, j.get("run_time") or run_time(j), counts.get(j["id"])
+            out.append({k: v for k, v in {
+                "id": j["id"], "status": j["status"], "source": trigger["kind"], "schedule": trigger.get("schedule_name"),
+                "application": link.get("application"), "environment": link.get("name"), "targets": j.get("targets") or [j.get("target")],
+                "started": mcp_day(ran["started"]), "ended": mcp_day(ran["ended"]), "duration": None if ran["seconds"] is None else duration_text(ran["seconds"]),
+                "findings": n["n"] if n else 0, "open_findings": n["open"] if n else 0}.items() if v not in (None, "")})
+        data = {"assessments": out}
+        return mcp.as_text(data), data
+
+    async def mcp_get_report(access, args):
+        job = await mcp_job(access, args["assessment_id"])
+        if job.get("status") in ("queued", "running"):
+            raise mcp.ToolError("This assessment is still running: its report is ready when it ends")
+        text = compose(*await report_data(access["created_by"], access["workspace_id"], job), include_meta=True)
+        text, total = mcp.part_of(text, args.get("part", 1))
+        part = args.get("part", 1)
+        more = f"\n\n[Part {part} of {total}.{f' Call get_report again with part {part + 1}.' if part < total else ''}]" if total > 1 else ""
+        return (mcp.EVIDENCE + "\n[Record results with update_findings, using the id in each finding's Reference row.]\n\n" + text + more), None
+
+    async def mcp_list_findings(access, args):
+        refs, job = {}, args.get("assessment_id")
+        if job:
+            await mcp_job(access, job)
+        await sync_findings(access["created_by"])
+        rows = tracked_findings(access["workspace_id"], None, args.get("status"), args.get("severity"), job=job)
+        if job:
+            refs = report_refs(job_tracked(access["workspace_id"], job))
+            rows.sort(key=lambda r: int(refs.get(r["id"], "F-999999")[2:]))
+        offset, limit = args.get("offset", 0), args.get("limit", 100)
+        data = {"total": len(rows), "findings": [mcp_finding(r, refs.get(r["id"])) for r in rows[offset:offset + limit]]}
+        if offset + limit < len(rows):
+            data["next_offset"] = offset + limit
+        return mcp.as_text(data), data
+
+    async def mcp_get_finding(access, args):
+        await sync_findings(access["created_by"])
+        rows = tracked_findings(access["workspace_id"], args["finding_id"])
+        if not rows:
+            raise mcp.ToolError("No such finding in this workspace. Use list_findings for the ids.")
+        r = rows[0]
+        try:  # reproduction steps stay with the run on the Worker
+            details = (await worker("GET", "/jobs/" + r["last_job"] + "/findings-detail", access["created_by"])).json().get("findings")
+        except HTTPException:
+            details = None
+        seen = job_tracked(access["workspace_id"], r["last_job"])
+        data = {"finding": mcp_finding(r, report_refs(seen).get(r["id"]))}
+        return mcp.as_text(data) + "\n\n" + one_finding(seen, details, r["id"]), data
+
+    async def mcp_update_findings(access, args):
+        """Each update stands alone: a wrong one is returned with its reason and the others still count."""
+        ws_id, who = access["workspace_id"], mcp.actor(access["display_name"])
+        updated, unchanged, rejected, dismissed = [], [], [], []
+        with database() as c:
+            for u in args["updates"]:
+                try:
+                    finding_id, status, note = mcp.check_update(u)
+                    row = c.execute("SELECT id, title, status, status_note, status_by FROM findings WHERE id=? AND workspace_id=? FOR UPDATE", (finding_id, ws_id)).fetchone()
+                    if not row:
+                        raise mcp.ToolError("No such finding in this workspace")
+                    if row["status"] in ("accepted", "false_positive") and not tracked.set_by_ai(row["status_by"]):
+                        raise mcp.ToolError("A person decided this one (" + {"accepted": "accepted risk", "false_positive": "false positive"}[row["status"]]
+                                            + "): ask them to change it in the Console")
+                except mcp.ToolError as exc:
+                    rejected.append({"finding_id": str(u.get("finding_id") if isinstance(u, dict) else "")[:80], "reason": str(exc)})
+                    continue
+                if row["status"] == status and (row["status_note"] or "") == note:
+                    unchanged.append(finding_id)
+                    continue
+                write_status(c, ws_id, finding_id, status, note, who, who)
+                updated.append({"finding_id": finding_id, "title": row["title"], "status": status})
+                if status == "false_positive":
+                    dismissed.append(row["title"])
+            if updated and integration(c, ws_id, "slack"):
+                counts = {s: sum(1 for x in updated if x["status"] == s) for s in ("fixed", "false_positive", "open")}
+                enqueue(c, ws_id, "slack", "claude_updates", {"counts": counts, "dismissed": dismissed, "link": f"{base}/app/findings"})
+        data = {"updated": updated, "unchanged": unchanged, "rejected": rejected}
+        return mcp.as_text(data), data
+
+    MCP_TOOLS = {"list_assessments": mcp_list_assessments, "get_report": mcp_get_report, "list_findings": mcp_list_findings,
+                 "get_finding": mcp_get_finding, "update_findings": mcp_update_findings}
+
+    @app.post("/mcp")
+    async def mcp_endpoint(request: Request):
+        """Streamable HTTP without a session: the access key is the only way in, a signed-in browser is not."""
+        origin = request.headers.get("origin")
+        if origin and origin.rstrip("/") not in (base, hooks_base) + mcp.ORIGINS:
+            raise HTTPException(403, "Origin not allowed")
+        access = mcp_access(request)
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > mcp.BODY_LIMIT:
+                raise HTTPException(413, "Message too large")
+        try:
+            message = json.loads(raw)
+        except (ValueError, RecursionError):
+            record_mcp_call(access, "unreadable")
+            return JSONResponse(mcp.error(None, -32700, "Not valid JSON"), status_code=400)
+        method = message.get("method") if isinstance(message, dict) else None
+        name = message["params"].get("name") if method == "tools/call" and isinstance(message.get("params"), dict) else None
+        record_mcp_call(access, str(name if name in mcp.NAMES else method)[:60])
+        reply = await mcp.answer(message, read_version(), lambda tool, args: MCP_TOOLS[tool](access, args))
+        return Response(status_code=202) if reply is None else JSONResponse(reply)
+
     async def report_parts(request: Request, job_id: str):
         """The job, the findings this run produced as the Console tracks them (this workspace only), the reproduction
         details kept with the run on the Worker, and the Strix narrative; the last two may be missing on older runs."""
         user = identity(request)
         ws = current_workspace(request, user)
-        job = (await worker("GET", "/jobs/" + job_id, user["subject"])).json()
+        return await report_data(user["subject"], ws["id"], (await worker("GET", "/jobs/" + job_id, user["subject"])).json(), job_id)
+
+    async def report_data(subject, workspace_id, job, job_id=None):
+        job_id = job_id or job["id"]
         try:
-            await sync_findings(user["subject"])
+            await sync_findings(subject)
         except HTTPException:
             pass
-        tracked = job_tracked(ws["id"], job_id)
+        tracked = job_tracked(workspace_id, job_id)
         try:
-            details = (await worker("GET", "/jobs/" + job_id + "/findings-detail", user["subject"])).json().get("findings")
+            details = (await worker("GET", "/jobs/" + job_id + "/findings-detail", subject)).json().get("findings")
         except HTTPException:
             details = None
         try:
-            narrative = (await worker("GET", "/jobs/" + job_id + "/report", user["subject"])).content.decode("utf-8", "replace")
+            narrative = (await worker("GET", "/jobs/" + job_id + "/report", subject)).content.decode("utf-8", "replace")
         except HTTPException:
             narrative = ""
         return job, tracked, details, narrative
