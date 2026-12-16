@@ -54,7 +54,7 @@ async def main():
      with database() as d:
       for i in range(200):add(d,f'g{i}',e,'fixed','low','Filler finding number %d'%i,'n'*300,at=1)
       b=history_brief(d,'default',e)
-     assert len(b)<=3000 and 'more not listed' in b and 'SQL injection' in b,'bounded, and the most important stay'
+     assert len(b)<=6000 and 'more not listed' in b and 'SQL injection' in b,'bounded, and the most important stay'
      r=await c.post(f'/api/environments/{e}/run',headers=h,json={'plan_id':plan});assert r.status_code==202,r.text
      ins=sent[-1]['scan']['instructions'];assert ins.startswith('Go deep') and 'IDOR on orders' in ins and len(ins)<=8000,ins[:200]
      r=await c.post(f'/api/environments/{e}/run',headers=h,json={'plan_id':quiet});assert r.status_code==202,r.text

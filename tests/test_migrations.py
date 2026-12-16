@@ -54,11 +54,11 @@ def test_web_migrations():
     from app.migrations import apply, WEB_MIGRATIONS
     with temporary_database() as dsn, patch.dict(os.environ, {"DATABASE_URL": dsn}):
         with database() as c:
-            assert apply(c, "web", WEB_MIGRATIONS) == list(range(1, 16))
+            assert apply(c, "web", WEB_MIGRATIONS) == list(range(1, 17))
         with psycopg.connect(dsn) as c:
             tables = {r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='public'")}
         assert {"sessions", "session_deadlines", "operator_profiles", "github_connections", "llm_connections",
-                "llm_connection_options", "operator_budgets", "workspace_settings", "workspace_scope", "release_notices"} <= tables
+                "llm_connection_options", "operator_budgets", "workspace_settings", "workspace_scope", "release_notices", "mcp_keys", "mcp_calls"} <= tables
 
 
 def test_missing_database_url():

@@ -1,6 +1,10 @@
 # MCP server: Claude reads and updates findings (UI 0.23.0), then starts by itself (0.24.0)
 
-Status: waiting for approval.
+Status: step 1 approved and built (0.23.0). Step 2 is not approved to build yet.
+
+Decided while building: a small hand-written endpoint instead of the MCP library (five tools, no session, no new
+dependency); Claude never changes a finding a person accepted or dismissed; a person can confirm a false positive set by
+Claude, which makes it final.
 
 ## Why
 The owner wants a loop that runs without opening the Console: a scheduled scan finds something, Slack gets a short

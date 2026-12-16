@@ -83,6 +83,11 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **Machine tokens are hashed and narrow.** A CI token is stored as its sha256 only, compared with `compare_digest`,
   never logged or put in Copilot state, and opens exactly one schedule's trigger and status URL; every failure is the
   same 401.
+- **An agent's reach is its tool list.** The MCP server (`app/mcp.py`) has no tool that scans, spends, deletes, accepts a
+  risk or returns a secret, and adding one is an owner's decision (`test_mcp` pins the list). It takes only its access
+  key, never a browser session. What an AI decides is weaker than what a person decides: it never overturns a person's
+  decision, and its false positives are tested again and reopen. Text from a tested site is labelled as evidence in
+  every tool result.
 - **Integrations talk only to their fixed hosts.** Slack goes to `https://hooks.slack.com/services/…` (checked by
   pattern) and Linear to `https://api.linear.app/graphql`, without redirects or proxy settings. Their secrets are sealed
   like model keys, never returned, logged or put in Copilot state, and errors never quote them. Slack gets titles and

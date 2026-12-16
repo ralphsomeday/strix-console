@@ -131,6 +131,11 @@ def report_refs(tracked: list[dict]) -> dict[str, str]:
     return {str(f["id"]): f"F-{n}" for n, f in enumerate(_items(tracked, None), 1) if f.get("id")}
 
 
+def one_finding(tracked: list[dict], details: list[dict] | None, finding_id: str) -> str:
+    """One finding of a run as its report shows it, under the same ID (F-3)."""
+    return next((_finding(n, f, 0) for n, f in enumerate(_items(tracked, details), 1) if str(f.get("id")) == finding_id), "")
+
+
 def _finding(n: int, f: dict, wrap: int) -> str:
     sev = _sev(f.get("severity")).capitalize()
     where = _where(f)

@@ -264,6 +264,15 @@ WEB_MIGRATIONS = [
     CREATE TABLE IF NOT EXISTS release_notices (version TEXT NOT NULL, workspace_id TEXT NOT NULL, at DOUBLE PRECISION,
         PRIMARY KEY (version, workspace_id));
     """,
+    # v16: access keys for the MCP server (Claude reads and updates findings). Only a hash is stored; a revoked key keeps its row.
+    """
+    CREATE TABLE IF NOT EXISTS mcp_keys (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
+        hint TEXT NOT NULL, created_by TEXT NOT NULL, created DOUBLE PRECISION NOT NULL, last_used DOUBLE PRECISION,
+        revoked DOUBLE PRECISION, revoked_by TEXT);
+    CREATE INDEX IF NOT EXISTS mcp_keys_workspace ON mcp_keys (workspace_id);
+    CREATE TABLE IF NOT EXISTS mcp_calls (id BIGSERIAL PRIMARY KEY, key_id TEXT NOT NULL, at DOUBLE PRECISION NOT NULL, call TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS mcp_calls_recent ON mcp_calls (key_id, at);
+    """,
 ]
 
 
