@@ -33,6 +33,7 @@ from .progress import SEVERITIES, empty as empty_progress, run_name_from_log, sc
 from .common import FingerprintInput, ScanInput, database, enforce_scope, max_agent_turns, max_concurrent_scans, max_queued_scans, max_scan_minutes, require_secret, total_budget_cap
 from .isolation import SANDBOX_ROOT, isolate
 from .persona_brief import persona_brief
+from .run_time import run_time
 from .redact import redact, redact_json, redaction_values
 from . import persona_helper
 from .personas import PersonaSecret
@@ -137,7 +138,7 @@ def create_app():
         return dict(item)
 
     def public(item):
-        return {k: item.get(k) for k in ("id", "status", "created", "ended", "exit_code", "detail", "configured_model", "worker_id", "workspace_id", "stopped_by")} | {"started_by": item.get("owner")} | json.loads(item["scan"]) | {"archived": bool(item.get("archived", False)), "usage": public_usage(item), "total_steps": item.get("total_steps"), "severities": item.get("severities")}
+        return {k: item.get(k) for k in ("id", "status", "created", "ended", "exit_code", "detail", "configured_model", "worker_id", "workspace_id", "stopped_by")} | {"started_by": item.get("owner")} | json.loads(item["scan"]) | {"archived": bool(item.get("archived", False)), "usage": public_usage(item), "total_steps": item.get("total_steps"), "severities": item.get("severities"), "run_time": run_time(item)}
 
     async def terminate(proc):
         if proc.returncode is not None:

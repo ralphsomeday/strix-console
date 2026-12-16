@@ -7,6 +7,8 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from .run_time import duration_line, run_time
+
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 STATUS = {"open": "Open", "fixed": "Fixed", "accepted": "Accepted risk", "false_positive": "False positive"}
 NOT_CAPTURED = ("_Reproduction steps were not captured for this run. Assessments before Strix Console 0.14.12 kept only "
@@ -86,11 +88,12 @@ def _demote(markdown: str, levels: int = 2) -> str:
 
 
 def _meta(job: dict) -> str:
+    ran = job.get("run_time") or run_time(job)
     usage = job.get("usage") or {}
     budget = float(job.get("budget_usd") or 0)
     cost = f"${usage['cost_usd']:.2f} of ${budget:.2f} budget" if usage.get("cost_usd") is not None else f"budget ${budget:.2f}"
     rows = [("Assessment", job.get("id")), ("Targets", ", ".join(job.get("targets") or [job.get("target") or ""])),
-            ("Started", _date(job.get("created"))), ("Ended", _date(job.get("ended"))), ("Status", job.get("status")),
+            ("Started", _date(ran["started"])), ("Ended", _date(ran["ended"])), ("Duration", duration_line(job)), ("Status", job.get("status")),
             ("Scan depth", job.get("mode")), ("Model", job.get("configured_model")), ("Cost", cost),
             ("Steps", job.get("total_steps")), ("Goal", job.get("goal"))]
     text = "| | |\n|---|---|\n" + "\n".join(f"| {k} | {_cell(v)} |" for k, v in rows)

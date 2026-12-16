@@ -95,7 +95,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:38px;background-ima
 .model-help[open] .chev{transform:rotate(90deg)}
 @media(max-width:900px){.connections-layout{grid-template-columns:1fr}.connections-layout .connection-list{position:static}}
 /* 0.9.5 severity tiles */
-.usage-strip{grid-template-columns:minmax(190px,auto) repeat(4,minmax(90px,auto)) minmax(180px,1fr)}
+.usage-strip{grid-template-columns:minmax(190px,auto) repeat(5,minmax(90px,auto)) minmax(180px,1fr)}
 .usage-strip .findings-cell dd{overflow:visible}
 .muted-dd{font-size:12px;font-weight:400;color:var(--muted)}
 .sev-tiles{display:inline-flex;gap:5px;align-items:center}
@@ -658,3 +658,8 @@ h2 .finding-ref{font-size:14px;margin-right:8px;color:var(--accent)}
 .source-tag.schedule{border-color:#3d5a80;color:#9cc3f0}.source-tag.ci{border-color:#5b4a80;color:#c5b3f0}
 .source-group+.source-group{margin-top:20px}.source-group h3{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#8e9ba8;margin:16px 0 4px}.source-group h3 span{color:var(--muted);font-variant-numeric:tabular-nums}
 .empty-line{color:var(--muted);font-size:13px;padding:20px 0;margin:0}
+/* 0.22.0 start → end under the duration */
+.usage-strip .run-span{display:block;margin-top:3px;font-size:11px;font-weight:400;color:var(--muted);white-space:normal;font-variant-numeric:tabular-nums}
+@media(min-width:1101px){.usage-strip .run-span{white-space:nowrap}}
+@media(max-width:1100px){.usage-strip{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:760px){.usage-strip{grid-template-columns:1fr 1fr}.usage-strip .run-cell{grid-column:1/-1}}

@@ -15,6 +15,8 @@ from fpdf import FPDF
 from fpdf.fonts import FontFace, TextStyle
 from markdown_it import MarkdownIt
 
+from .run_time import duration_line, run_time
+
 FONT_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",)
 _ASCII = {"→": "->", "←": "<-", "—": "-", "–": "-", "‘": "'", "’": "'", "“": '"',
           "”": '"', "…": "...", "•": "*", " ": " ", "✓": "v", "✗": "x"}
@@ -146,8 +148,8 @@ def _goal_title(goal) -> str:
 
 
 def _cover_html(job: dict, summary: dict | None = None) -> str:
-    created = job.get("created")
-    when = datetime.fromtimestamp(created, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if created else "-"
+    ran = job.get("run_time") or run_time(job)
+    started, ended = (datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if t else "-" for t in (ran["started"], ran["ended"]))
     usage = job.get("usage") or {}
     targets = ", ".join(job.get("targets") or [job.get("target", "")])
     summary = summary or {}
@@ -159,7 +161,8 @@ def _cover_html(job: dict, summary: dict | None = None) -> str:
         cover += '<table width="100%" border="0" cellpadding="3"><thead><tr>' + "".join(
             f'<th width="20%" align="center" bgcolor="{SEVERITY_TINT[s.capitalize()]}">{n} {s.capitalize()}</th>'
             for s, n in counts.items()) + "</tr></thead></table>"
-    rows = [("Targets", targets), ("Started", when), ("Status", str(job.get("status", "-")).replace("_", " ").capitalize()),
+    rows = [("Targets", targets), ("Started", started), ("Ended", ended), ("Duration", duration_line(job)),
+            ("Status", str(job.get("status", "-")).replace("_", " ").capitalize()),
             ("Goal", _goal_title(job.get("goal"))), ("Scan depth", str(job.get("mode", "-")).capitalize()),
             ("Model", job.get("configured_model") or "-"),
             ("Cost", f"${usage['cost_usd']:.2f} of ${job.get('budget_usd', 0):.2f} budget" if usage.get("cost_usd") is not None else f"budget ${job.get('budget_usd', 0):.2f}"),

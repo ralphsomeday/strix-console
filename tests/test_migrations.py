@@ -13,7 +13,7 @@ def test_fresh_database():
     from app.migrations import apply, WORKER_MIGRATIONS
     with temporary_database() as dsn, patch.dict(os.environ, {"DATABASE_URL": dsn}):
         with database() as c:
-            assert apply(c, "worker", WORKER_MIGRATIONS) == list(range(1, len(WORKER_MIGRATIONS) + 1)) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+            assert apply(c, "worker", WORKER_MIGRATIONS) == list(range(1, len(WORKER_MIGRATIONS) + 1)) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         with database() as c:
             assert apply(c, "worker", WORKER_MIGRATIONS) == []
 

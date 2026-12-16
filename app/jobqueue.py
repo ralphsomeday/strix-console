@@ -20,9 +20,9 @@ def claim(c, worker_id, *, budget_cap, now):
         running = c.execute("SELECT COALESCE(sum(budget_usd), 0) AS s FROM jobs WHERE status='running'").fetchone()["s"]
         if running + (item["budget_usd"] or 0) > budget_cap + 1e-9:
             return None
-    c.execute("UPDATE jobs SET status='running', worker_id=?, lease_until=? WHERE id=?",
-              (worker_id, now + LEASE_SECONDS, item["id"]))
-    return dict(item) | {"status": "running", "worker_id": worker_id, "lease_until": now + LEASE_SECONDS}
+    c.execute("UPDATE jobs SET status='running', worker_id=?, lease_until=?, started=? WHERE id=?",
+              (worker_id, now + LEASE_SECONDS, now, item["id"]))
+    return dict(item) | {"status": "running", "worker_id": worker_id, "lease_until": now + LEASE_SECONDS, "started": now}
 
 
 def waiting_for_budget(c, *, budget_cap):

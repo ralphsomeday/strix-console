@@ -79,6 +79,10 @@ WORKER_MIGRATIONS = [
     ALTER TABLE job_artifacts ADD CONSTRAINT job_artifacts_kind_check
         CHECK (kind IN ('report','log_head','log_tail','agent_map','findings','findings_detail','run_events'));
     """,
+    # v10 (0.22.0): when a Worker picked the run up, so its duration leaves out the time in the queue.
+    """
+    ALTER TABLE jobs ADD COLUMN IF NOT EXISTS started DOUBLE PRECISION;
+    """,
 ]
 
 WEB_MIGRATIONS = [
