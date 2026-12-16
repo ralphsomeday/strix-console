@@ -12,7 +12,7 @@ import json
 import uuid
 import ipaddress
 from urllib.parse import quote, urlencode, urlsplit
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from typing import Literal
 from pathlib import Path
 
@@ -35,6 +35,7 @@ from . import run_events
 from .integrations import IntegrationError
 from . import logos
 from . import mcp, mcp_spend
+from .goals import GOALS as PLAN_GOALS, SAFETY
 from .provider_options import azure_options
 from .model_guidance import guidance
 from .updates import read_version, update_status
@@ -1037,32 +1038,39 @@ def create_app():
                 people.setdefault(r["environment_id"], []).append(r["id"])
         return [a | {"environments": [environment_row(e, runs, plans, people) for e in envs if e["application_id"] == a["id"]]} for a in apps]
 
+    def saved_name(data):
+        name = data.name.strip()
+        if not name:
+            raise HTTPException(422, "Enter a name")
+        return name
+
+    # put_*: create, or change with an id. The UI's routes and Claude's tools (MCP) both save through these.
+    def put_application(c, subject, workspace_id, data, application_id=None):
+        now, name, description = time.time(), saved_name(data), data.description.strip()
+        if not application_id and c.execute("SELECT count(*) AS n FROM applications WHERE workspace_id=?", (workspace_id,)).fetchone()["n"] >= 50:
+            raise HTTPException(409, "A workspace holds up to 50 applications")
+        if c.execute("SELECT 1 FROM applications WHERE workspace_id=? AND lower(name)=lower(?) AND id<>?", (workspace_id, name, application_id or "")).fetchone():
+            raise HTTPException(409, "An application with this name already exists")
+        if application_id:
+            c.execute("UPDATE applications SET name=?, description=?, updated=? WHERE id=?", (name, description, now, application_id))
+        else:
+            application_id = uuid.uuid4().hex
+            c.execute("INSERT INTO applications (id, name, description, created_by, created, updated, workspace_id) VALUES (?,?,?,?,?,?,?)",
+                      (application_id, name, description, subject, now, now, workspace_id))
+        return {"id": application_id, "name": name, "description": description}
+
     @app.post("/api/applications")
     def create_application(request: Request, data: ApplicationIn):
         user = identity(request, True)
         ws = current_workspace(request, user)
-        now = time.time()
         with database() as c:
-            if c.execute("SELECT count(*) AS n FROM applications WHERE workspace_id=?", (ws["id"],)).fetchone()["n"] >= 50:
-                raise HTTPException(409, "A workspace holds up to 50 applications")
-            if c.execute("SELECT 1 FROM applications WHERE workspace_id=? AND lower(name)=lower(?)", (ws["id"], data.name.strip())).fetchone():
-                raise HTTPException(409, "An application with this name already exists")
-            new_id = uuid.uuid4().hex
-            c.execute("INSERT INTO applications (id, name, description, created_by, created, updated, workspace_id) VALUES (?,?,?,?,?,?,?)",
-                      (new_id, data.name.strip(), data.description.strip(), user["subject"], now, now, ws["id"]))
-        return {"id": new_id, "name": data.name.strip(), "description": data.description.strip(), "workspace_id": ws["id"], "environments": []}
+            return put_application(c, user["subject"], ws["id"], data) | {"workspace_id": ws["id"], "environments": []}
 
     @app.put("/api/applications/{application_id}")
     def update_application(request: Request, application_id: str, data: ApplicationIn):
-        identity(request, True)
+        user = identity(request, True)
         with database() as c:
-            if c.execute("SELECT 1 FROM applications a JOIN applications b ON b.workspace_id=a.workspace_id WHERE a.id=? AND b.id<>a.id AND lower(b.name)=lower(?)",
-                         (application_id, data.name.strip())).fetchone():
-                raise HTTPException(409, "An application with this name already exists")
-            if not c.execute("UPDATE applications SET name=?, description=?, updated=? WHERE id=? RETURNING id",
-                             (data.name.strip(), data.description.strip(), time.time(), application_id)).fetchone():
-                raise HTTPException(404, "Application not found")
-        return {"id": application_id, "name": data.name.strip(), "description": data.description.strip()}
+            return put_application(c, user["subject"], application_workspace(c, application_id), data, application_id)
 
     @app.delete("/api/applications/{application_id}")
     def delete_application(request: Request, application_id: str):
@@ -1089,39 +1097,36 @@ def create_app():
         return row["workspace_id"]
 
 
+    def put_environment(c, application_id, data, targets, environment_id=None):
+        now, name = time.time(), saved_name(data)
+        if not environment_id and c.execute("SELECT count(*) AS n FROM environments WHERE application_id=?", (application_id,)).fetchone()["n"] >= 10:
+            raise HTTPException(409, "An application holds up to 10 environments")
+        if c.execute("SELECT 1 FROM environments WHERE application_id=? AND lower(name)=lower(?) AND id<>?", (application_id, name, environment_id or "")).fetchone():
+            raise HTTPException(409, "This application already has an environment with that name")
+        if environment_id:
+            c.execute("UPDATE environments SET name=?, targets=?::jsonb, updated=? WHERE id=?", (name, json.dumps(targets), now, environment_id))
+        else:
+            environment_id = uuid.uuid4().hex
+            c.execute("INSERT INTO environments (id, application_id, name, targets, created, updated) VALUES (?,?,?,?::jsonb,?,?)",
+                      (environment_id, application_id, name, json.dumps(targets), now, now))
+            c.execute("UPDATE applications SET updated=? WHERE id=?", (now, application_id))
+        return {"id": environment_id, "application_id": application_id, "name": name, "targets": targets}
+
     @app.post("/api/applications/{application_id}/environments")
     def create_environment(request: Request, application_id: str, data: EnvironmentIn):
         user = identity(request, True)
         with database() as c:
             workspace = application_workspace(c, application_id)
         targets = check_environment(user, data, workspace)
-        now = time.time()
         with database() as c:
-            if c.execute("SELECT count(*) AS n FROM environments WHERE application_id=?", (application_id,)).fetchone()["n"] >= 10:
-                raise HTTPException(409, "An application holds up to 10 environments")
-            if c.execute("SELECT 1 FROM environments WHERE application_id=? AND lower(name)=lower(?)", (application_id, data.name.strip())).fetchone():
-                raise HTTPException(409, "This application already has an environment with that name")
-            new_id = uuid.uuid4().hex
-            c.execute("INSERT INTO environments (id, application_id, name, targets, created, updated) VALUES (?,?,?,?::jsonb,?,?)",
-                      (new_id, application_id, data.name.strip(), json.dumps(targets), now, now))
-            c.execute("UPDATE applications SET updated=? WHERE id=?", (now, application_id))
-        return {"id": new_id, "application_id": application_id, "name": data.name.strip(), "targets": targets,
-                "last_run": None, "personas": [], "runs": []}
+            return put_environment(c, application_id, data, targets) | {"last_run": None, "personas": [], "runs": []}
 
     @app.put("/api/environments/{environment_id}")
     def update_environment(request: Request, environment_id: str, data: EnvironmentIn):
         user = identity(request, True)
         targets = check_environment(user, data, environment_workspace(environment_id))
         with database() as c:
-            row = c.execute("SELECT application_id FROM environments WHERE id=?", (environment_id,)).fetchone()
-            if not row:
-                raise HTTPException(404, "Environment not found")
-            if c.execute("SELECT 1 FROM environments WHERE application_id=? AND lower(name)=lower(?) AND id<>?",
-                          (row["application_id"], data.name.strip(), environment_id)).fetchone():
-                raise HTTPException(409, "This application already has an environment with that name")
-            c.execute("UPDATE environments SET name=?, targets=?::jsonb, updated=? WHERE id=?",
-                      (data.name.strip(), json.dumps(targets), time.time(), environment_id))
-        return {"id": environment_id, "application_id": row["application_id"], "name": data.name.strip(), "targets": targets}
+            return put_environment(c, environment_of(c, environment_id)["application_id"], data, targets, environment_id)
 
     @app.delete("/api/environments/{environment_id}")
     def delete_environment(request: Request, environment_id: str):
@@ -1143,35 +1148,37 @@ def create_app():
         with database() as c:
             return [public_plan(r) for r in c.execute("SELECT * FROM assessment_plans WHERE workspace_id=? ORDER BY lower(name)", (ws["id"],))]
 
+    def put_plan(c, by, workspace_id, data, plan_id=None):
+        """`by`: the operator's subject, or "Claude (key of ...)" for a change over MCP."""
+        now, name, config = time.time(), saved_name(data), json.dumps(data.run_config.model_dump())
+        if not plan_id and c.execute("SELECT count(*) AS n FROM assessment_plans WHERE workspace_id=?", (workspace_id,)).fetchone()["n"] >= 50:
+            raise HTTPException(409, "A workspace holds up to 50 assessment plans")
+        if c.execute("SELECT 1 FROM assessment_plans WHERE workspace_id=? AND lower(name)=lower(?) AND id<>?", (workspace_id, name, plan_id or "")).fetchone():
+            raise HTTPException(409, "An assessment plan with this name already exists")
+        if plan_id:
+            return c.execute("UPDATE assessment_plans SET name=?, config=?::jsonb, updated=?, updated_by=? WHERE id=? RETURNING *",
+                             (name, config, now, by, plan_id)).fetchone()
+        return c.execute("INSERT INTO assessment_plans (id, workspace_id, name, config, created_by, created, updated) VALUES (?,?,?,?::jsonb,?,?,?) RETURNING *",
+                         (uuid.uuid4().hex, workspace_id, name, config, by, now, now)).fetchone()
+
     @app.post("/api/plans")
     def create_plan(request: Request, data: PlanIn):
         user = identity(request, True)
         ws = current_workspace(request, user)
         check_plan(data.run_config)
-        now, name = time.time(), data.name.strip()
         with database() as c:
-            if c.execute("SELECT count(*) AS n FROM assessment_plans WHERE workspace_id=?", (ws["id"],)).fetchone()["n"] >= 50:
-                raise HTTPException(409, "A workspace holds up to 50 assessment plans")
-            if c.execute("SELECT 1 FROM assessment_plans WHERE workspace_id=? AND lower(name)=lower(?)", (ws["id"], name)).fetchone():
-                raise HTTPException(409, "An assessment plan with this name already exists")
-            row = c.execute("INSERT INTO assessment_plans VALUES (?,?,?,?::jsonb,?,?,?) RETURNING *", (uuid.uuid4().hex, ws["id"], name,
-                            json.dumps(data.run_config.model_dump()), user["subject"], now, now)).fetchone()
-        return public_plan(row)
+            return public_plan(put_plan(c, user["subject"], ws["id"], data))
 
     @app.put("/api/plans/{plan_id}")
     def update_plan(request: Request, plan_id: str, data: PlanIn):
         user = identity(request, True)
         check_plan(data.run_config)
-        name = data.name.strip()
         with database() as c:
-            old = c.execute("SELECT workspace_id FROM assessment_plans WHERE id=?", (plan_id,)).fetchone()
+            old = c.execute("SELECT workspace_id FROM assessment_plans WHERE id=? FOR UPDATE", (plan_id,)).fetchone()
             if not old:
                 raise HTTPException(404, "Assessment plan not found")
-            if c.execute("SELECT 1 FROM assessment_plans WHERE workspace_id=? AND lower(name)=lower(?) AND id<>?", (old["workspace_id"], name, plan_id)).fetchone():
-                raise HTTPException(409, "An assessment plan with this name already exists")
-            row = c.execute("UPDATE assessment_plans SET name=?, config=?::jsonb, updated=?, updated_by=? WHERE id=? RETURNING *",
-                            (name, json.dumps(data.run_config.model_dump()), time.time(), user["subject"], plan_id)).fetchone()
-        return public_plan(row)
+            c.execute("UPDATE schedules SET plan_edit_key=NULL WHERE plan_id=?", (plan_id,))  # now a person's edit waits for review too
+            return public_plan(put_plan(c, user["subject"], old["workspace_id"], data, plan_id))
 
     @app.delete("/api/plans/{plan_id}")
     def delete_plan(request: Request, plan_id: str):
@@ -1255,12 +1262,15 @@ def create_app():
             zone = schedules.ZoneInfo("UTC")
         return datetime.fromtimestamp(at, zone).strftime(fmt).lstrip("0")
 
-    def pause_schedule(row, reason, actor="scheduler"):
+    def pause_schedule(row, reason, actor="scheduler", off_by="other"):
         with database() as c:
-            c.execute("UPDATE schedules SET enabled=FALSE, next_run=NULL, last_status=?, updated=? WHERE id=?", (reason, time.time(), row["id"]))
+            c.execute("UPDATE schedules SET enabled=FALSE, next_run=NULL, last_status=?, updated=?, off_by=? WHERE id=?", (reason, time.time(), off_by, row["id"]))
             schedule_event(c, row["id"], actor, "paused", reason)
             if c.execute("SELECT 1 FROM integrations WHERE workspace_id=? AND kind='slack' AND enabled AND sealed IS NOT NULL", (row["workspace_id"],)).fetchone():
                 enqueue(c, row["workspace_id"], "slack", "schedule_paused", {"name": row["name"], "reason": reason, "link": f"{base}/app/applications"})
+
+    def plan_editor(plan):
+        return plan["updater"] or (plan["updated_by"] if tracked.set_by_ai(plan["updated_by"]) else "someone")
 
     async def fire_schedule(row, *, trigger, now):
         """Start one run of a schedule as its owner. Outcomes: started (with job_id), skipped (the previous run is still
@@ -1280,8 +1290,8 @@ def create_app():
             pause_schedule(row, "Plan deleted")
             return {"schedule_id": row["id"], "outcome": "paused", "detail": "Plan deleted"}
         if plan["updated"] > row["plan_seen"] + 1e-6:
-            reason = f"Plan changed by {plan['updater'] or 'someone'} on {local_time(row, plan['updated'], '%d %b')}: review"
-            pause_schedule(row, reason)
+            reason = f"Plan changed by {plan_editor(plan)} on {local_time(row, plan['updated'], '%d %b')}: review"
+            pause_schedule(row, reason, off_by="plan")
             return {"schedule_id": row["id"], "outcome": "paused", "detail": reason}
         if row["last_job"]:
             try:
@@ -1382,7 +1392,7 @@ def create_app():
         with database() as c:
             own_schedule(c, schedule_id, user, owner_only=False)
             name = owner_user(user["subject"])["name"]
-            row = c.execute("UPDATE schedules SET enabled=FALSE, next_run=NULL, last_status=?, updated=? WHERE id=? RETURNING *",
+            row = c.execute("UPDATE schedules SET enabled=FALSE, next_run=NULL, last_status=?, updated=?, off_by='person' WHERE id=? RETURNING *",
                             (f"Turned off by {name} on {time.strftime('%d %b', time.gmtime())}", time.time(), schedule_id)).fetchone()
             schedule_event(c, schedule_id, user["subject"], "turned_off")
         return public_schedule(row, user["subject"])
@@ -2405,6 +2415,8 @@ def create_app():
         p, event = row["payload"], row["event"]
         if event == "release":
             return integrations.slack_release(p["latest"], p["current"], p["notes_url"], p["how_to_url"])
+        if event == "claude_change":
+            return integrations.slack_claude_change(p["action"], p["what"], p["name"], p["detail"], p["link"])
         if event == "claude_updates":
             return integrations.slack_claude(p["counts"], p["dismissed"], p["link"])
         if event == "schedule_paused":
@@ -2915,8 +2927,245 @@ def create_app():
         data = {"updated": updated, "unchanged": unchanged, "rejected": rejected}
         return mcp.as_text(data), data
 
+    # Setup (level "setup"): the UI's own save functions, for the key's workspace, changing only the fields that were sent.
+    SETUP_PAGE = "/app/applications"
+
+    def mcp_key(c, access, level):
+        """The key as it is now, locked: revoking or lowering it waits for this change, or this change is refused."""
+        key = c.execute("SELECT * FROM mcp_keys WHERE id=? AND revoked IS NULL FOR UPDATE", (access["id"],)).fetchone()
+        if not key or not mcp.allows(key["level"], level):
+            raise mcp.ToolError("This key's access was just changed in the Console: ask the team")
+        return key
+
+    def mcp_row(c, access, table, object_id, what, join=""):
+        """A row of this key's workspace, locked. Another workspace's reads exactly like one that doesn't exist."""
+        row = c.execute(f"SELECT t.* FROM {table} t {join} WHERE t.id=? AND {'a' if join else 't'}.workspace_id=? FOR UPDATE OF t", (object_id, access["workspace_id"])).fetchone()
+        if not row:
+            raise mcp.ToolError(f"{what} not found. get_setup lists the ids.")
+        return dict(row)
+
+    OF_ENVIRONMENT = "JOIN applications a ON a.id=t.application_id"
+
+    def required_to_create(args, what, *names):
+        for n in names:
+            if args.get(n) in (None, "", []):
+                raise mcp.ToolError(f"{n} is required to create {what}")
+
+    def log_change(c, access, action, kind, object_id, name, old=None, new=None):
+        """What people see under Recent changes; only fields that differ are kept."""
+        fields = [k for k in new or {} if old is None or old.get(k) != new[k]]
+        pick = lambda d: json.dumps({k: d.get(k) for k in fields}) if d is not None and fields else None
+        c.execute("INSERT INTO mcp_changes (key_id, workspace_id, at, action, kind, object_id, name, old, new) VALUES (?,?,?,?,?,?,?,?::jsonb,?::jsonb)",
+                  (access["id"], access["workspace_id"], time.time(), action, kind, object_id, name, pick(old), pick(new)))
+
+    def tell_slack(c, access, action, what, name, detail, link):
+        if integration(c, access["workspace_id"], "slack"):
+            enqueue(c, access["workspace_id"], "slack", "claude_change", {"action": action, "what": what, "name": name, "detail": detail, "link": base + link})
+
+    def mcp_saved(kind, item, saved, **more):
+        data = {"saved": saved, kind: item, "link": base + SETUP_PAGE} | {k: v for k, v in more.items() if v}
+        return mcp.as_text(data), data
+
+    def plan_view(r, short=False):
+        cfg = r["config"] or {}
+        text = cfg.get("instructions") or ""
+        out = {"id": r["id"], "name": r["name"], "goal": cfg.get("goal"), "depth": cfg.get("mode"), "budget_usd": cfg.get("budget_usd"),
+               "timeout_minutes": cfg.get("timeout_minutes"), "max_steps": cfg.get("max_turns"), "skills": cfg.get("skills") or [],
+               "use_history": cfg.get("use_history", True), "instructions": text[:500] if short else text}
+        if short and len(text) > 500:
+            out["instructions_cut"] = "Call get_setup with this plan_id for the full text"
+        if cfg.get("repository"):
+            out["people_only"] = "Uses a GitHub repository: only a person can change or run it"
+        return out
+
+    def schedule_view(r, names, access):
+        """A schedule as Claude sees it, with what it may do with it."""
+        days = list(mcp.WEEKDAYS) if r["cadence"] == "daily" else [mcp.WEEKDAYS[d] for d in r["days"]] if r["cadence"] == "weekly" else []
+        out = {"id": r["id"], "name": r["name"], "environment_id": r["environment_id"], "plan_id": r["plan_id"], "targets": r["targets"],
+               "persona_ids": r["persona_ids"], "days": days, "time": r["time_of_day"] if days else None, "timezone": r["timezone"] if days else None,
+               "from_ci": True if r["cadence"] == "ci" or r["token_hash"] else None, "on": r["enabled"], "status": r["last_status"],
+               "next_run": mcp_day(r["next_run"]), "owner": names.get(r["owner"], "an operator"), "last_assessment": r["last_job"],
+               "counts_towards_weekly_limit": True if r["mcp_key_id"] == access["id"] else None,
+               "people_only": None if r["owner"] == access["created_by"] and r["cadence"] != "ci" and not r["token_hash"] else "You can read it and turn it off"}
+        return {k: v for k, v in out.items() if v is not None}
+
+    async def mcp_get_setup(access, args):
+        ws_id = access["workspace_id"]
+        try:
+            skills = (await worker("GET", "/strix/skills", access["created_by"])).json()
+        except HTTPException:
+            skills = []
+        if access["level"] == "runs":
+            await settle_mcp(access["id"])
+        with database() as c:
+            apps = c.execute("SELECT id, name, description FROM applications WHERE workspace_id=? ORDER BY lower(name), id", (ws_id,)).fetchall()
+            envs = c.execute(f"SELECT t.id, t.name, t.targets, t.application_id FROM environments t {OF_ENVIRONMENT} WHERE a.workspace_id=? ORDER BY t.created, t.id", (ws_id,)).fetchall()
+            people = c.execute("SELECT id, name, role, environment_id FROM personas WHERE workspace_id=? AND environment_id IS NOT NULL ORDER BY name, id", (ws_id,)).fetchall()
+            plans = c.execute("SELECT * FROM assessment_plans WHERE workspace_id=? ORDER BY lower(name), id", (ws_id,)).fetchall()
+            timed = c.execute("SELECT * FROM schedules WHERE workspace_id=? ORDER BY lower(name), id", (ws_id,)).fetchall()
+            names = {r["subject"]: r["display_name"] for r in c.execute("SELECT subject, display_name FROM operator_profiles")}
+            spent = mcp_spend.used(c, access["id"]) if access["level"] == "runs" else 0
+        long = sum(len((p["config"] or {}).get("instructions") or "") for p in plans if p["id"] != args.get("plan_id")) > 40_000
+        limits = {"budget_usd_per_assessment": budgets(access["created_by"])["ceiling_budget"], "timeout_minutes": max_scan_minutes(), "max_steps": max_agent_turns()}
+        if access["level"] == "runs":
+            limits["weekly"] = weekly_view(access["weekly_limit"], spent)
+        data = {"applications": [dict(a) | {"environments": [
+                    {"id": e["id"], "name": e["name"], "targets": e["targets"],
+                     "personas": [{k: p[k] for k in ("id", "name", "role")} for p in people if p["environment_id"] == e["id"]]}
+                    for e in envs if e["application_id"] == a["id"]]} for a in apps],
+                "plans": [plan_view(p, short=long and p["id"] != args.get("plan_id")) for p in plans],
+                "schedules": [schedule_view(r, names, access) for r in timed],
+                "allowed_hosts": workspace_hosts(ws_id), "limits": limits, "skills_available": skills}
+        return mcp.as_text(data), data
+
+    def weekly_view(limit, spent):
+        return {"limit_usd": limit, "used_usd": round(spent, 2), "left_usd": round(max(0, limit - spent), 2)}
+
+    async def mcp_save_application(access, args):
+        object_id = args.get("application_id")
+        if not object_id:
+            required_to_create(args, "an application", "name")
+        with database() as c:
+            mcp_key(c, access, "setup")
+            old = mcp_row(c, access, "applications", object_id, "Application") if object_id else None
+            before = {"name": old["name"], "description": old["description"] or ""} if old else None
+            data = ApplicationIn(**((before or {}) | {k: args[k] for k in ("name", "description") if k in args}))
+            item = put_application(c, access["created_by"], access["workspace_id"], data, object_id)
+            after = {"name": item["name"], "description": item["description"]}
+            if before == after:
+                return mcp_saved("application", item, "unchanged")
+            log_change(c, access, "changed" if old else "created", "application", item["id"], item["name"], before, after)
+        return mcp_saved("application", item, "changed" if old else "created")
+
+    async def mcp_save_environment(access, args):
+        object_id, user = args.get("environment_id"), {"subject": access["created_by"]}
+        if not object_id:
+            required_to_create(args, "an environment", "application_id", "name", "targets")
+        with database() as c:
+            mcp_key(c, access, "setup")
+            old = mcp_row(c, access, "environments", object_id, "Environment", OF_ENVIRONMENT) if object_id else None
+            if old and args.get("application_id") not in (None, old["application_id"]):
+                raise mcp.ToolError("An environment stays with its application: leave application_id out")
+            parent = old["application_id"] if old else mcp_row(c, access, "applications", args["application_id"], "Application")["id"]
+            before = {"name": old["name"], "targets": old["targets"]} if old else None
+            data = EnvironmentIn(**((before or {}) | {k: args[k] for k in ("name", "targets") if k in args}))
+            targets = check_environment(user, data, access["workspace_id"]) if "targets" in args else old["targets"]
+            item = put_environment(c, parent, data, targets, object_id)
+            after = {"name": item["name"], "targets": targets}
+            if before == after:
+                return mcp_saved("environment", item, "unchanged")
+            log_change(c, access, "changed" if old else "created", "environment", item["id"], item["name"], before, after)
+        return mcp_saved("environment", item, "changed" if old else "created")
+
+    PLAN_FIELDS = {"goal": "goal", "depth": "mode", "budget_usd": "budget_usd", "timeout_minutes": "timeout_minutes", "max_steps": "max_turns",
+                   "skills": "skills", "instructions": "instructions", "use_history": "use_history"}
+
+    async def mcp_save_plan(access, args):
+        object_id, who = args.get("plan_id"), mcp.actor(access["display_name"])
+        if not object_id:
+            required_to_create(args, "a plan", "name")
+        sent = {field: args[k] for k, field in PLAN_FIELDS.items() if k in args}
+        if sent.get("skills"):
+            if any(not re.fullmatch(r"[a-z0-9_]+/[a-z0-9_]+", x) for x in sent["skills"]):
+                raise mcp.ToolError("Skills are named <category>/<name>: take them from skills_available in get_setup")
+            with contextlib.suppress(HTTPException):  # the Worker checks them again at the start
+                known = (await worker("GET", "/strix/skills", access["created_by"])).json()
+                if unknown := [x for x in sent["skills"] if x not in known]:
+                    raise mcp.ToolError(f"Unknown skill {unknown[0]}: take them from skills_available in get_setup")
+        if "instructions" in sent and SAFETY.strip() not in sent["instructions"]:
+            sent["instructions"] = sent["instructions"].strip() + SAFETY
+            if len(sent["instructions"]) > 8000:
+                raise mcp.ToolError(f"instructions is too long: at most {8000 - len(SAFETY)} characters, because the rules of engagement are added")
+        with database() as c:
+            key = mcp_key(c, access, "setup")
+            old = mcp_row(c, access, "assessment_plans", object_id, "Assessment plan") if object_id else None
+            if old and (old["config"] or {}).get("repository"):
+                raise mcp.ToolError("This plan uses a GitHub repository: only a person can change or run it")
+            if old:
+                config = old["config"]
+            else:
+                goal = PLAN_GOALS[sent.get("goal", "full")]
+                config = {"goal": "full", "mode": goal["mode"], "budget_usd": budgets(access["created_by"])["default_budget"], "timeout_minutes": min(goal["minutes"], max_scan_minutes()),
+                          "max_turns": min(goal["turns"], max_agent_turns()), "skills": goal["skills"], "instructions": (goal["instructions"] + SAFETY).strip()}
+            data = PlanIn(name=args.get("name", old["name"] if old else ""), run_config=RunConfig(**(config | sent)))
+            check_plan(data.run_config)
+            before = {"name": old["name"]} | RunConfig(**old["config"]).model_dump() if old else None
+            after = {"name": data.name.strip()} | data.run_config.model_dump()
+            if before == after:
+                return mcp_saved("plan", plan_view(old), "unchanged")
+            row = put_plan(c, who, access["workspace_id"], data, object_id)
+            mine, review = schedules_after_edit(c, key, old, row) if old else ([], [])
+            log_change(c, access, "changed" if old else "created", "plan", row["id"], row["name"], before, after)
+        ceiling = budgets(access["created_by"])["ceiling_budget"]
+        note = f"Its budget is above {access['display_name']}'s ceiling of ${ceiling:.2f}, so this key can't run it" if data.run_config.budget_usd > ceiling + 1e-9 else None
+        return mcp_saved("plan", plan_view(row), "changed" if old else "created", schedules_going_on=mine, schedules_to_review=review, note=note)
+
+    def schedules_after_edit(c, key, old, new):
+        """After Claude edits a plan, the key owner's own schedules go on with it, under the key ("runs" only). All others pause
+        at their next run, as after a person's edit. One where an earlier edit still waits for its owner always does."""
+        c.execute("UPDATE schedules SET plan_edit_key=? WHERE plan_id=? AND (plan_seen>=?-1e-6 OR plan_edit_key=?)", (key["id"], new["id"], old["updated"], key["id"]))
+        mine = []
+        if key["level"] == "runs":
+            mine = c.execute("UPDATE schedules SET plan_seen=?, plan_edit_key=NULL, mcp_key_id=? WHERE plan_id=? AND enabled AND owner=? AND cadence<>'ci' "
+                             "AND token_hash IS NULL AND plan_edit_key=? RETURNING id, name", (new["updated"], key["id"], new["id"], key["created_by"], key["id"])).fetchall()
+        review = c.execute("SELECT s.id, s.name, p.display_name FROM schedules s LEFT JOIN operator_profiles p ON p.subject=s.owner WHERE s.plan_id=? AND s.enabled "
+                           "AND s.plan_seen<?-1e-6 ORDER BY lower(s.name), s.id", (new["id"], new["updated"])).fetchall()
+        return [dict(r) for r in mine], [{"id": r["id"], "name": r["name"], "owner": r["display_name"] or "an operator"} for r in review]
+
+    async def mcp_turn_off_schedule(access, args):
+        with database() as c:
+            mcp_key(c, access, "setup")
+            row = mcp_row(c, access, "schedules", args["schedule_id"], "Schedule")
+            if not row["enabled"]:  # who or what turned it off stays on record: that decides who may turn it on
+                return mcp_saved("schedule", {"id": row["id"], "name": row["name"], "on": False}, "unchanged", note="It was already off: " + (row["last_status"] or "turned off"))
+            who = mcp.actor(access["display_name"])
+            c.execute("UPDATE schedules SET enabled=FALSE, next_run=NULL, last_status=?, updated=?, off_by=? WHERE id=?",
+                      (f"Turned off by {who} on {time.strftime('%d %b', time.gmtime())}", time.time(), "key:" + access["id"], row["id"]))
+            schedule_event(c, row["id"], who, "turned_off")
+            log_change(c, access, "turned_off", "schedule", row["id"], row["name"])
+            tell_slack(c, access, "turned off", "schedule", row["name"], "", SETUP_PAGE)
+        return mcp_saved("schedule", {"id": row["id"], "name": row["name"], "on": False}, "turned off")
+
+    FIELD_LABEL = {"name": "Name", "description": "Description", "targets": "Targets", "goal": "Goal", "mode": "Depth", "budget_usd": "Budget",
+                   "timeout_minutes": "Time limit", "max_turns": "Steps per agent", "skills": "Skills", "instructions": "Instructions",
+                   "use_history": "Use of history", "plan": "Plan", "personas": "Personas", "when": "When", "llm_connection_id": "Model"}
+
+    def change_text(field, value):
+        if value is None or value == "" or value == []:
+            return ""
+        if field == "budget_usd":
+            return f"${value:.2f}"
+        if field == "timeout_minutes":
+            return f"{value} minutes"
+        if field == "goal":
+            return PLAN_GOALS.get(value, {}).get("title", value)
+        return ", ".join(map(str, value)) if isinstance(value, list) else ("On" if value else "Off") if isinstance(value, bool) else str(value)
+
+    @app.get("/api/integrations/mcp/changes")
+    def mcp_changes(request: Request):
+        """The last 20 things Claude did here, with old and new values, so a person can put one back."""
+        ws = current_workspace(request, identity(request))
+        with database() as c:
+            rows = c.execute("SELECT x.*, k.name AS key_name FROM mcp_changes x LEFT JOIN mcp_keys k ON k.id=x.key_id WHERE x.workspace_id=? ORDER BY x.id DESC LIMIT 20", (ws["id"],)).fetchall()
+        return [{k: r[k] for k in ("id", "at", "action", "kind", "name", "key_name")} | {
+                    "link": "/app/assessments/" + r["object_id"] if r["kind"] == "assessment" else SETUP_PAGE,
+                    "changes": [{"field": FIELD_LABEL.get(f, f), "old": change_text(f, r["old"].get(f)), "new": change_text(f, v)} for f, v in (r["new"] or {}).items()] if r["old"] else []}
+                for r in rows]
+
     MCP_TOOLS = {"list_assessments": mcp_list_assessments, "get_report": mcp_get_report, "list_findings": mcp_list_findings,
-                 "get_finding": mcp_get_finding, "update_findings": mcp_update_findings}
+                 "get_finding": mcp_get_finding, "update_findings": mcp_update_findings, "get_setup": mcp_get_setup,
+                 "save_application": mcp_save_application, "save_environment": mcp_save_environment, "save_plan": mcp_save_plan,
+                 "turn_off_schedule": mcp_turn_off_schedule}
+
+    async def run_mcp_tool(access, tool, args):
+        """What a person would read on screen when a save is refused, Claude reads as the tool's result."""
+        try:
+            return await MCP_TOOLS[tool](access, args)
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            raise mcp.ToolError(f"{first['loc'][-1] if first['loc'] else 'value'}: {first['msg']}") from None
+        except HTTPException as exc:
+            raise mcp.ToolError(str(exc.detail)) from None
 
     @app.post("/mcp")
     async def mcp_endpoint(request: Request):
@@ -2938,7 +3187,7 @@ def create_app():
         method = message.get("method") if isinstance(message, dict) else None
         name = message["params"].get("name") if method == "tools/call" and isinstance(message.get("params"), dict) else None
         record_mcp_call(access, str(name if name in mcp.NAMES else method)[:60])
-        reply = await mcp.answer(message, read_version(), lambda tool, args: MCP_TOOLS[tool](access, args), access["level"])
+        reply = await mcp.answer(message, read_version(), lambda tool, args: run_mcp_tool(access, tool, args), access["level"])
         return Response(status_code=202) if reply is None else JSONResponse(reply)
 
     async def report_parts(request: Request, job_id: str):

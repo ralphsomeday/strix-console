@@ -133,6 +133,12 @@ def slack_claude(counts: dict, dismissed: list, link: str) -> dict:
     return _message(f"🤖 Claude updated {total} finding{'s' if total != 1 else ''}: {', '.join(said)}", lines, link, "Open Findings")
 
 
+def slack_claude_change(action: str, what: str, name: str, detail: str, link: str) -> dict:
+    """Claude created, changed, started or stopped something that runs or costs money (0.24.0)."""
+    return _message(f"🤖 Claude {action} the {what} {_plain(name)}" + (f": {_plain(detail)}" if detail else ""), [], link,
+                    "Open the run" if what == "assessment" else "Open Applications")
+
+
 def slack_release(latest: str, current: str, notes_url: str, how_to_url: str) -> dict:
     """A newer Strix Console is out: what to click in Railway, and where the notes and steps are."""
     text = f"🆕 Strix Console {latest} is available (this Console runs {current})"
