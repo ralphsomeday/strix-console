@@ -22,7 +22,39 @@ _RUN_NAME = re.compile(rb"Output\s+strix_runs/([A-Za-z0-9][A-Za-z0-9._-]{0,200})
 
 
 def empty() -> dict:
-    return {"agents": [], "findings": dict.fromkeys(SEVERITIES, 0), "steps": [], "last_activity": None, "usage": None}
+    return {"agents": [], "findings": dict.fromkeys(SEVERITIES, 0), "found": [], "steps": [], "last_activity": None, "usage": None}
+
+
+LIVE_FINDINGS = 50
+LIVE_TEXT = 600
+
+
+def live_findings(vulns, names: dict) -> list[dict]:
+    """The newest findings of a running scan for the live view, in file order (new ones arrive at the end): the tracked
+    fields only (findings.KEEP, so never the PoC, evidence or HTTP exchanges), the agent named, and n, the place in the
+    file, as a stable key. The Worker redacts the snapshot and only then cuts long text (clip_found)."""
+    from .findings import sanitise
+    records = [v for v in vulns if isinstance(v, dict)] if isinstance(vulns, list) else []
+    start = max(0, len(records) - LIVE_FINDINGS)
+    out = []
+    for n, (raw, item) in enumerate(zip(records[start:], sanitise(records[start:], limit=LIVE_FINDINGS)), start):
+        item.pop("id", None)
+        item.setdefault("severity", "low")
+        agent = raw.get("agent_id")
+        item["agent"] = _clip(names.get(agent), 80) if isinstance(agent, str) and isinstance(names.get(agent), str) else None
+        item["n"] = n
+        out.append(item)
+    return out
+
+
+def clip_found(found) -> list[dict]:
+    """Long text cut for the live view (at most ~90 KB per poll). Run after redaction, so a secret that crosses the cut
+    is already gone and never leaves a prefix behind."""
+    out = []
+    for item in found if isinstance(found, list) else []:
+        if isinstance(item, dict):
+            out.append({k: (v if not isinstance(v, str) or len(v) <= LIVE_TEXT else v[: LIVE_TEXT - 1] + "…") for k, v in item.items()})
+    return out
 
 
 def run_name_from_log(head: bytes) -> str | None:
@@ -149,6 +181,7 @@ def scan_progress(run_dir: Path, *, expected_uid: int, limit: int = 25) -> dict:
     for vuln in vulns if isinstance(vulns, list) else []:
         severity = str(vuln.get("severity") or "").lower().strip() if isinstance(vuln, dict) else ""
         result["findings"][severity if severity in SEVERITIES else "low"] += 1
+    result["found"] = live_findings(vulns, names)
     result["steps"] = _steps(state / "agents.db", expected_uid, names, limit)
     from .usage import usage_from_run_record
     result["usage"] = usage_from_run_record(_read_json(run_dir / "run.json", expected_uid) or {})

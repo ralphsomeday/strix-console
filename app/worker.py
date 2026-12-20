@@ -29,7 +29,7 @@ from .agent_map import build_agent_map
 from .run_events import build_run_events
 from . import findings
 from .usage import public_usage, usage_from_log, usage_from_run_record
-from .progress import SEVERITIES, empty as empty_progress, run_name_from_log, scan_progress
+from .progress import SEVERITIES, clip_found, empty as empty_progress, run_name_from_log, scan_progress
 from .common import FingerprintInput, ScanInput, database, enforce_scope, max_agent_turns, max_concurrent_scans, max_queued_scans, max_scan_minutes, require_secret, total_budget_cap
 from .isolation import SANDBOX_ROOT, isolate
 from .persona_brief import persona_brief
@@ -341,7 +341,9 @@ def create_app():
                 data["last_activity"] = max(filter(None, (data["last_activity"], info.st_mtime)))
         data["phase"] = "running" if name else "starting"
         values = scrub_values.get(item["id"], {})
-        return redact_json(data, values), redact(safe_artifact(log, limit=16000, tail=True, expected_uid=item["scanner_uid"]), values)
+        data = redact_json(data, values)
+        data["found"] = clip_found(data.get("found"))
+        return data, redact(safe_artifact(log, limit=16000, tail=True, expected_uid=item["scanner_uid"]), values)
 
     def save_progress(item, folder, workspace):
         data, tail = live_progress(item, folder, workspace)

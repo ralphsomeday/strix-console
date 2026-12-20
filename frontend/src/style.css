@@ -677,3 +677,45 @@ h2 .finding-ref{font-size:14px;margin-right:8px;color:var(--accent)}
 .mcp-changes{margin-top:22px;border-top:1px solid var(--border);padding-top:16px}.mcp-changes h3{font-size:12px;font-weight:500}.mcp-changes ul{list-style:none;margin:8px 0 0;padding:0}.mcp-changes li{padding:8px 0}.mcp-change{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;font-size:12px;color:#c9d1d8}.mcp-change small{display:block;margin-top:3px;font-size:11px;color:#9aa8b2}.mcp-change a{color:var(--accent);overflow-wrap:anywhere}.mcp-change .quiet{flex:none}
 .mcp-changes dl{margin:8px 0 0;display:grid;gap:12px}.mcp-changes dl>div{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;padding:10px 12px;border:1px solid var(--border);border-radius:7px}.mcp-changes dt{grid-column:1/-1;font-size:11px;color:#9aa8b2}.mcp-changes dd{margin:0;min-width:0}.mcp-changes dd small{font-size:10px;color:#8e9ba8}.mcp-changes dd p{font-size:11px;line-height:1.6;color:#d5dce2;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
 @media(max-width:600px){.mcp-keys li{flex-direction:column;align-items:stretch}.mcp-key-actions{justify-content:flex-start}.mcp-changes dl>div{grid-template-columns:1fr}}
+/* 0.25.0: findings while the assessment runs (under the live progress). Each opens in place; long text wraps. */
+.live-findings{margin-bottom:18px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}.live-findings .panel-heading{margin:0}.live-findings>.hint{margin:0}
+.live-findings-list{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px;max-height:480px;overflow-y:auto;overscroll-behavior:contain}
+.live-findings-list>li+li{border-top:1px solid var(--border)}
+.live-finding-row{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;padding:10px 14px;background:none;border:0;color:var(--text);text-align:left}
+.live-finding-row:hover{background:#1d2026}.live-finding-row .sev-pill{flex:none;min-width:58px}
+.live-finding-chevron{flex:none;color:var(--muted);transition:transform .15s ease}.live-findings-list li.open .live-finding-chevron{transform:rotate(90deg)}
+.live-finding-title{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-finding-endpoint{flex:none;max-width:38%;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-finding-detail{padding:4px 16px 16px 48px;display:grid;gap:14px;background:#15171b}
+.live-finding-section p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;color:#d6d9de}
+.live-finding-facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0;font-size:12.5px}.live-finding-facts dt{color:var(--muted)}.live-finding-facts dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:768px){.live-finding-row{flex-wrap:wrap}.live-finding-title{white-space:normal}.live-finding-endpoint{max-width:100%;flex-basis:100%;padding-left:24px}.live-finding-detail{padding-left:16px}}
+@media (prefers-reduced-motion:reduce){.live-finding-chevron{transition:none}}
+/* 0.25.0: the Graph is a React Flow canvas with a fixed height (the page never moves), dark like the rest. */
+.graph-canvas{position:relative;height:640px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#121317}
+.graph-canvas .react-flow{--xy-background-color:#121317;--xy-edge-label-background-color:#15171b;--xy-controls-button-background-color:#1b1e24;--xy-controls-button-background-color-hover:#242830;--xy-controls-button-color:#d6d9de;--xy-controls-button-border-color:var(--border);--xy-minimap-background-color:#15171b;--xy-attribution-background-color:transparent}
+.graph-canvas .react-flow__controls{border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:none}
+.graph-canvas .react-flow__controls-button{width:30px;height:30px}
+.graph-canvas .react-flow__minimap{border:1px solid var(--border);border-radius:8px;overflow:hidden;width:180px;height:120px}
+.graph-canvas .react-flow__attribution{color:var(--muted);opacity:.6}.graph-canvas .react-flow__attribution a{color:inherit}
+.graph-canvas .react-flow__node{cursor:default}
+.graph-canvas .react-flow__node.graph-dim,.graph-canvas .react-flow__edge.graph-dim{opacity:.22;transition:opacity .15s ease}
+.graph-port{opacity:0;width:6px;height:6px;min-width:0;min-height:0;border:0;pointer-events:none}
+.graph-card{width:280px;overflow:hidden;padding:10px 12px;border-radius:10px;border:1px solid #2f343d;background:#1a1c21;color:var(--text);display:flex;flex-direction:column;gap:5px;box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.graph-card-btn{font:inherit;text-align:left;cursor:pointer;appearance:none}.graph-card-btn:hover{border-color:#4a5562}.graph-card-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.graph-card.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.graph-card>*{flex:none}.graph-card-head{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:550;min-height:18px}
+.graph-card-head>.badge,.graph-card-head>.sev-pill{margin-left:auto;font-size:10px;padding:1px 6px;line-height:16px;min-height:0}
+.graph-card-icon{width:18px;height:18px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;color:#0e0f12;flex:none}
+.kind-start .graph-card-icon,.graph-legend-item.kind-start svg{background:#8d949f}.kind-agent .graph-card-icon{background:#60a5fa}.kind-note .graph-card-icon,.kind-more .graph-card-icon{background:#f5b544}.kind-finding .graph-card-icon{background:#f87171}
+.graph-card-title{font-size:12.5px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.graph-card-text{margin:0;font-size:11.5px;line-height:1.4;color:#c3c8cf;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.kind-note .graph-card-text,.kind-finding .graph-card-text{-webkit-line-clamp:3}
+.graph-card-meta{font-size:10.5px;color:var(--muted)}
+.graph-legend{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:rgba(21,23,27,.92);font-size:11px;color:#c3c8cf;max-width:calc(100% - 30px)}
+.graph-legend-row{display:flex;flex-wrap:wrap;gap:6px 12px}.graph-legend-item{display:inline-flex;align-items:center;gap:5px}
+.graph-legend-item svg{width:15px;height:15px;padding:2px;border-radius:4px;color:#0e0f12}.graph-legend-item.kind-agent svg{background:#60a5fa}.graph-legend-item.kind-note svg{background:#f5b544}.graph-legend-item.kind-finding svg{background:#f87171}
+.graph-legend-item i{width:14px;height:2px;border-radius:1px;display:inline-block}
+.graph-legend-hint{color:var(--muted);font-size:10.5px}
+@media (pointer:coarse){.graph-canvas .react-flow__controls-button{width:40px;height:40px}}
+@media (max-width:768px){.graph-canvas{height:460px}.graph-canvas .react-flow__minimap{display:none}}
+@media (prefers-reduced-motion:reduce){.graph-canvas .react-flow__node.graph-dim,.graph-canvas .react-flow__edge.graph-dim{transition:none}}
