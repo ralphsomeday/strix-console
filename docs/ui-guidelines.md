@@ -26,6 +26,17 @@ Rules every screen follows. Check new and changed forms against them before a re
   are columns to connect.
 - An item that spans grid rows spans exactly the rows it needs (`grid-row: 2 / span N` set from the row count), never
   `span 999`: every implicit row gets the row gap, which left ten thousand pixels of empty space under the Graph.
+- **Graphs are React Flow canvases** (`@xyflow/react`, as in ARTEX's exploration graph and our Grow editor): a fixed
+  height so the page never moves, the scroll wheel scrolls the page (zoom with Ctrl/⌘ or the controls), a minimap, a
+  legend, and positions computed in a pure, tested module (`graph-model.js`). The 0.17.0 HTML grid could not pan, zoom or
+  show the whole run, and the owner wanted the ARTEX feel. Don't copy ARTEX code: it is AGPL. Cards that do something
+  are buttons (keyboard users can't use React Flow's node clicks); on touch screens one finger scrolls the page and two
+  move the graph, or a 460 px canvas traps the phone's scrolling; lines don't animate (dash offset isn't transform or
+  opacity); every node id is unique even when the run's record repeats one.
+- **Findings show while an assessment runs** ("Findings so far", 0.25.0), from the live progress, with the tracked
+  fields only (never PoC or HTTP); the owner saw ARTEX list them live and ours only at the end. The panel appears with
+  the first finding, new ones arrive at the end of a fixed-height pane, and each keeps its place in the run as its key,
+  so nothing moves or closes under a reader.
 - A list of many siblings folds after a fixed number and says what is folded, findings included ("28 more agents ·
   2 findings"); folding only by depth did nothing for one agent with forty children.
 - A row of buttons wraps on narrow screens (`flex-wrap`); three buttons on a card overflowed at 375px until 0.16.0.

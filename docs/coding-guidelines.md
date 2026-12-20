@@ -73,6 +73,7 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **Calls home are anonymous, rare and optional.** A check the Console makes on its own (latest release, model guidance) sends no credentials, cookies or deployment details, caches its answer (6 hours for releases, so a release shows up the same day), stays quiet when the remote is down, and can be turned off with a variable (`UPDATE_CHECK_DISABLED=1`). Links taken from the answer are only passed on if they point where expected (`test_update_check`).
 - **Scans only hit allowed hosts.** Targets must be in the workspace's allowlist; a new workspace allows nothing.
 - **Redact before storing or showing logs** (`app/redact.py`). Worker output shown in the UI is private to signed-in operators.
+  Cut long text only after redacting it: a secret cut in half no longer matches its scrub value and leaves a prefix.
 - **Test-only switches stay in test.** `FIXTURE_EXECUTOR=1` only with `APP_ENV=test`, never in production.
 - **Images are pinned by digest.** Dependencies are updated on purpose, not by floating tags.
 - **Reproduction details stay on the Worker.** PoC code and evidence are kept only in the Worker's `findings_detail`

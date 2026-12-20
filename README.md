@@ -1,6 +1,6 @@
 # RailGenius Strix Console
 
-UI **0.24.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
+UI **0.25.0** · React 19.3.1 · Vite 8.4.2 · Tailwind CSS 4.3.5
 
 An independent private-team interface for authorized Strix assessments, with Keycloak authentication. This is not the proprietary Strix hosted cloud product.
 
@@ -48,6 +48,10 @@ An independent private-team interface for authorized Strix assessments, with Key
   beside Accepted risk, and "Highest open findings" lists the five most severe open findings.
 - **Step through findings (0.14.11):** a finding opened from Findings or from an assessment has previous/next arrows (and the ←/→ keys) to move through the list without closing it.
 - **Copilot knows the page you are on (0.14.10):** on an assessment it sees its status, budget, time limit, steps per agent, live progress and findings; on Findings it sees the list and the finding you opened. It can open pages for you and propose that page's actions (raise the budget, stop the assessment, change a finding's status) as a card you click.
+- **Exploration graph and live findings (0.25.0):** an assessment's Graph is a canvas you pan and zoom, with a minimap: Start,
+  agents, what they learned and the vulnerabilities they proved, in columns joined by labelled lines. Click an agent to
+  light its chain, a vulnerability to open it. While an assessment runs, "Findings so far" lists what the agents have
+  reported, newest first, each opening in place (description, impact, how to fix); tracking starts when it ends.
 - **Claude sets up and runs assessments (0.24.0):** give an access key more than findings. With "setup", Claude creates and edits applications, environments and assessment plans; with "runs", it also starts and stops assessments and keeps schedules, within a weekly spending limit you set. Every change is listed with its old and new value.
 - **Claude reads and updates findings (0.23.0):** the Console is an MCP server. Create an access key in Settings → Integrations, add it to Claude as a connector, and Claude can read reports and mark findings open, fixed or false positive. See "Claude (MCP)" below.
 - **How long each assessment took (0.22.0):** the assessment page, the PDF report and the report for an AI agent show when it started, when it ended and the duration. Time in the queue is left out; runs from before 0.22.0 have no recorded start, so theirs is approximate.

@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as td:
     # a symlinked database is refused
     real=run/'.state'/'agents.db';moved=pathlib.Path(td)/'elsewhere.db';real.rename(moved);real.symlink_to(moved)
     assert scan_progress(run,expected_uid=uid)['steps']==[]
-    assert scan_progress(pathlib.Path(td)/'missing',expected_uid=uid)=={'agents':[],'findings':{'critical':0,'high':0,'medium':0,'low':0,'info':0},'steps':[],'last_activity':None,'usage':None}
+    assert scan_progress(pathlib.Path(td)/'missing',expected_uid=uid)=={'agents':[],'findings':{'critical':0,'high':0,'medium':0,'low':0,'info':0},'found':[],'steps':[],'last_activity':None,'usage':None}
 
 banner='╭─ STRIX ──╮\n│  Target  https://app.example.com │\n│  Output  strix_runs/app-example-com_50fd  │\n'.encode()
 assert run_name_from_log(banner)=='app-example-com_50fd'
