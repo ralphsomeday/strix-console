@@ -704,6 +704,24 @@ def create_app():
         with database() as c:
             return {"n": c.execute("SELECT count(*) AS n FROM jobs WHERE workspace_id=?", (workspace,)).fetchone()["n"]}
 
+    @app.get("/jobs/spend")
+    def jobs_spend(request: Request, workspace: str = Query(..., max_length=64), days: int = Query(30, ge=1, le=366)):
+        """A workspace's spend per day for the Overview, archived assessments included: day k is k days ago, only days with runs."""
+        auth(request)
+        now = time.time()
+        with database() as c:
+            rows = c.execute("SELECT created, cost_usd, input_tokens, output_tokens FROM jobs WHERE workspace_id=? AND created>?",
+                             (workspace, now - days * 86400)).fetchall()
+        out = {}
+        for r in rows:
+            k = max(0, int((now - r["created"]) // 86400))
+            d = out.setdefault(k, {"day": k, "cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0, "runs": 0})
+            d["cost_usd"] = round(d["cost_usd"] + (r["cost_usd"] or 0), 6)
+            d["input_tokens"] += r["input_tokens"] or 0
+            d["output_tokens"] += r["output_tokens"] or 0
+            d["runs"] += 1
+        return [out[k] for k in sorted(out)]
+
     @app.get("/jobs/{job_id}")
     def detail(request: Request, job_id: str):
         item = row(job_id, auth(request))

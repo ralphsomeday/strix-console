@@ -29,5 +29,16 @@ async def main():
    assert (await c.get('/jobs/summary',params={'ids':','.join(['a'*32]*201)},headers=H)).status_code==422
    assert (await c.get('/jobs/count',params={'workspace':'default'},headers=H)).json()=={'n':3}
    assert (await c.get('/jobs/count',params={'workspace':'empty'},headers=H)).json()=={'n':0}
+   import time;now=time.time();d=86400
+   with database() as db:
+    for i,(ws,ago,cost,tin,tout) in enumerate((('s',0.2,1.25,1000,50),('s',0.5,0.75,500,25),('s',3.4,2.0,2000,100),('s',40,9.0,1,1),('t',0.1,7.0,1,1),('s',1.5,None,None,None),('s',30.0,5.0,1,1))):
+     db.execute("INSERT INTO jobs (id,owner,scan,status,created,ended,scanner_uid,workspace_id,cost_usd,input_tokens,output_tokens) VALUES (?,'one','{}','completed',?,?,?,?,?,?,?)",(f'{0xf00+i:032x}',now-ago*d,now-ago*d+60,31000+i,ws,cost,tin,tout))
+    db.execute("INSERT INTO job_archives VALUES (?,'one',?)",(f'{0xf01:032x}',now))
+   r=await c.get('/jobs/spend',params={'workspace':'s','days':30},headers=H);assert r.status_code==200,r.text
+   assert r.json()==[{'day':0,'cost_usd':2.0,'input_tokens':1500,'output_tokens':75,'runs':2},{'day':1,'cost_usd':0.0,'input_tokens':0,'output_tokens':0,'runs':1},{'day':3,'cost_usd':2.0,'input_tokens':2000,'output_tokens':100,'runs':1}],r.json()
+   # a run exactly 30 days old is outside the 30 days (no total without a bar)
+   assert (await c.get('/jobs/spend',params={'workspace':'s','days':0},headers=H)).status_code==422
+   assert (await c.get('/jobs/spend',params={'workspace':'s','days':367},headers=H)).status_code==422
+   assert (await c.get('/jobs/spend',params={'workspace':'s'})).status_code==401
 asyncio.run(main())
-print('Passed: the Worker serves findings artifacts, job summaries and workspace counts to the Console.')
+print('Passed: the Worker serves findings artifacts, job summaries, workspace counts and spend per day to the Console.')
