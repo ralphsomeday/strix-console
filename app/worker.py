@@ -710,7 +710,7 @@ def create_app():
         auth(request)
         now = time.time()
         with database() as c:
-            rows = c.execute("SELECT created, cost_usd, input_tokens, output_tokens FROM jobs WHERE workspace_id=? AND created>=?",
+            rows = c.execute("SELECT created, cost_usd, input_tokens, output_tokens FROM jobs WHERE workspace_id=? AND created>?",
                              (workspace, now - days * 86400)).fetchall()
         out = {}
         for r in rows:

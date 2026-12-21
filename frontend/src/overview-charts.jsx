@@ -12,6 +12,7 @@ const W=600,H=160;
 
 export function TrendChart({trend}){
   const [days,setDays]=useState(()=>{const v=Number(localStorage.getItem('strix-overview-range'));return RANGES.some(([d])=>d===v)?v:30}),[hover,setHover]=useState(null);
+  useEffect(()=>setHover(null),[trend]);
   const pick=d=>{setDays(d);setHover(null);localStorage.setItem('strix-overview-range',String(d))};
   const points=rangePoints(trend,days),{max,layers}=stack(points,W,H);
   const first=points[0],last=points[points.length-1],n=points.length;
@@ -23,7 +24,7 @@ export function TrendChart({trend}){
       <div className="filter-bar" role="radiogroup" aria-label="Period">{RANGES.map(([d,l])=><button key={d} type="button" role="radio" aria-checked={days===d} className={'filter-chip'+(days===d?' on':'')} onClick={()=>pick(d)}>{l}</button>)}</div></div>
     {n>1&&max>0&&<div className="trend-chart">
       <span className="trend-max" aria-hidden="true">{max}</span>
-      <div className="trend-plot" onPointerMove={move} onPointerLeave={()=>setHover(null)}>
+      <div className="trend-plot" onPointerDown={move} onPointerMove={move} onPointerLeave={()=>setHover(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={summary}>
           {[.25,.5,.75].map(f=><line key={f} className="trend-grid" x1="0" x2={W} y1={H*f} y2={H*f} vectorEffect="non-scaling-stroke"/>)}
           {layers.map(l=><path key={l.level} className={'trend-area sev-'+l.level} d={l.d}/>)}
@@ -63,12 +64,13 @@ export function RunningNow({running,kit}){
   if(!running.length)return <p className="hint">Nothing is running. Start an assessment from an environment, or let a schedule start one.</p>;
   return <ul className="running-list">{live.slice(0,3).map(j=><RunningJob key={j.id} job={j} kit={kit}/>)}
     {live.slice(3).map(j=><li key={j.id} className="running-job"><Link to={'/app/assessments/'+j.id}>{j.environment?`${j.environment.application} · ${j.environment.name}`:j.target}</Link><span className="live-meta">Running</span></li>)}
-    {waiting.map(j=><li key={j.id} className="running-job queued"><Link to={'/app/assessments/'+j.id}>{j.environment?`${j.environment.application} · ${j.environment.name}`:j.target}</Link><span className="live-meta">Queued · waiting for the worker</span></li>)}</ul>}
+    {waiting.slice(0,5).map(j=><li key={j.id} className="running-job queued"><Link to={'/app/assessments/'+j.id}>{j.environment?`${j.environment.application} · ${j.environment.name}`:j.target}</Link><span className="live-meta">Queued · waiting for the worker</span></li>)}
+    {waiting.length>5&&<li className="hint"><Link to="/app/queue">{waiting.length-5} more queued</Link></li>}</ul>}
 
 export function SpendPanel({spend,kit}){
   if(!spend)return null;const w=600,h=56,bars=spendBars(spend.by_day,spend.days,w,h);
   return <section className="panel overview-spend" aria-label="Spend in the last 30 days"><div className="panel-heading"><div><h2>Spend · last {spend.days} days</h2>
-    <p className="hint">{spend.runs?`${kit.money(spend.total_usd)} across ${spend.runs} assessment${spend.runs===1?'':'s'}, archived ones included.`:'No assessments in the last 30 days.'}</p></div><b className="spend-total">{kit.money(spend.total_usd)}</b></div>
+    <p className="hint">{spend.runs?`${kit.money(spend.total_usd)} across ${spend.runs} assessment${spend.runs===1?'':'s'}. Archived assessments count; deleted ones drop out.`:'No assessments in the last 30 days.'}</p></div><b className="spend-total">{kit.money(spend.total_usd)}</b></div>
     {bars.length>0&&<div className="spend-bars"><svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label={`Spend per day over the last ${spend.days} days, ${kit.money(spend.total_usd)} in all`}>
       {bars.map(b=><rect key={b.day} x={b.x} width={b.width} y={h-b.height} height={b.height} rx="1.5"><title>{(b.day===0?'Today':b.day===1?'Yesterday':b.day+' days ago')+`: ${kit.money(b.cost)} · ${b.runs} assessment${b.runs===1?'':'s'}`}</title></rect>)}
     </svg><div className="trend-axis" aria-hidden="true"><span>{spend.days} days ago</span><span>Today</span></div></div>}

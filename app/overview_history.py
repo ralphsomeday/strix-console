@@ -32,6 +32,14 @@ def open_at(rows, t):
     return out
 
 
+def baseline(rows, t):
+    """Open findings by severity at time t, or None when nothing in this scope was tracked yet by then: a scope first
+    tested 3 days ago has no 30-day baseline, and 0 -> 12 would read as getting less safe."""
+    if not any(r.get("first_seen") is not None and r["first_seen"] <= t for r in rows):
+        return None
+    return open_at(rows, t)
+
+
 def open_series(rows, now, days=365):
     """Open findings by severity at now - k days, oldest first, from the day of the first finding (at most days back)."""
     spans = [(s, _level(r)) for r in rows if (s := _span(r))]

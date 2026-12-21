@@ -297,6 +297,10 @@ WEB_MIGRATIONS = [
         old JSONB, new JSONB);
     CREATE INDEX IF NOT EXISTS mcp_changes_recent ON mcp_changes (workspace_id, id DESC);
     """,
+    # v18 (UI 0.26.0): the Overview counts what each finished test found every 15 s, by job.
+    """
+    CREATE INDEX IF NOT EXISTS finding_occurrences_job ON finding_occurrences (job_id);
+    """,
 ]
 
 

@@ -54,7 +54,7 @@ def test_web_migrations():
     from app.migrations import apply, WEB_MIGRATIONS
     with temporary_database() as dsn, patch.dict(os.environ, {"DATABASE_URL": dsn}):
         with database() as c:
-            assert apply(c, "web", WEB_MIGRATIONS) == list(range(1, 18))
+            assert apply(c, "web", WEB_MIGRATIONS) == list(range(1, 19))
         with psycopg.connect(dsn) as c:
             tables = {r[0] for r in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='public'")}
         assert {"sessions", "session_deadlines", "operator_profiles", "github_connections", "llm_connections",

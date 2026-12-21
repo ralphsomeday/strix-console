@@ -2146,13 +2146,34 @@ def create_app():
                     "WHERE n<=? ORDER BY environment_id, n", (ws["id"], TESTS_LOOKBACK)):
                 recent.setdefault(r["environment_id"], []).append(r["job_id"])
         newest = {env: ids[0] for env, ids in recent.items()}
-        wanted = sorted({j for ids in recent.values() for j in ids})
-        summary = {}
-        try:  # job status and cost live in the Worker's database; it answers at most 200 ids at a time
-            for i in range(0, len(wanted), 200):
-                summary |= {j["id"]: j for j in (await worker("GET", "/jobs/summary?ids=" + ",".join(wanted[i:i + 200]), user["subject"])).json()}
-        except HTTPException:
-            summary = {}
+        older = sorted({j for ids in recent.values() for j in ids[1:]} - set(newest.values()))
+
+        async def summarise(ids):
+            """Status, end and cost of up to 200 jobs; a failing batch loses only its own jobs."""
+            try:
+                return {j["id"]: j for j in (await worker("GET", "/jobs/summary?ids=" + ",".join(ids), user["subject"])).json()}
+            except (HTTPException, ValueError, KeyError, TypeError):
+                return {}
+
+        async def active_jobs():
+            try:
+                return [j for j in await jobs(request) if j.get("status") in ("queued", "running")]
+            except HTTPException:
+                return []
+
+        async def spend_30d():
+            try:  # an older Worker has no spend read, or answers oddly: the Overview shows the rest
+                days = (await worker("GET", "/jobs/spend?" + urlencode({"workspace": ws["id"], "days": 30}), user["subject"])).json()
+                return {"days": 30, "total_usd": round(sum(float(d["cost_usd"]) for d in days), 6), "runs": sum(int(d["runs"]) for d in days),
+                        "by_day": [{"day": int(d["day"]), "cost_usd": float(d["cost_usd"]), "runs": int(d["runs"])} for d in days]}
+            except (HTTPException, ValueError, KeyError, TypeError):
+                return None
+        # The newest run of each environment goes in its own batches, so an older batch failing never hides a last run;
+        # the Worker calls run together instead of one after another.
+        first = sorted(set(newest.values()))
+        batches = [first[i:i + 200] for i in range(0, len(first), 200)] + [older[i:i + 200] for i in range(0, len(older), 200)]
+        *parts, active, spend = await asyncio.gather(*(summarise(b) for b in batches), active_jobs(), spend_30d())
+        summary = {k: v for part in parts for k, v in part.items()}
         last = {env: {"job_id": job, "status": summary[job]["status"], "ended": summary[job]["ended"], "cost_usd": summary[job]["cost_usd"]}
                 for env, job in newest.items() if job in summary}
         finished = {env: [j for j in ids if summary.get(j, {}).get("status") == "completed"][:TESTS_SHOWN][::-1] for env, ids in recent.items()}
@@ -2160,7 +2181,7 @@ def create_app():
         if any(finished.values()):
             with database() as c:
                 for r in c.execute("SELECT o.job_id, coalesce(o.severity, f.severity) AS severity, count(*) AS n FROM finding_occurrences o "
-                                   "JOIN findings f ON f.id=o.finding_id WHERE f.workspace_id=? AND o.job_id = ANY(?) GROUP BY 1, 2",
+                                   "JOIN findings f ON f.id=o.finding_id WHERE f.workspace_id=? AND f.status<>'false_positive' AND o.job_id = ANY(?) GROUP BY 1, 2",
                                    (ws["id"], [j for ids in finished.values() for j in ids])):
                     level = r["severity"] if r["severity"] in levels else "info"
                     found.setdefault(r["job_id"], dict.fromkeys(levels, 0))[level] += r["n"]
@@ -2174,24 +2195,14 @@ def create_app():
         result_apps = []
         for a in apps:
             mine = [f for f in rows if f["application_id"] == a["id"]]
-            result_apps.append({"id": a["id"], "name": a["name"], "open": counts(mine), "open_30d_ago": overview_history.open_at(mine, month),
+            result_apps.append({"id": a["id"], "name": a["name"], "open": counts(mine), "open_30d_ago": overview_history.baseline(mine, month),
                                 "not_found": sum(1 for f in mine if f["status"] == "open" and f["not_found_job"]),
                                 "environments": [{"id": e["id"], "name": e["name"], "last_run": (
                                     {k: last[e["id"]][k] for k in ("job_id", "status", "ended", "cost_usd")} if e["id"] in last else None),
                                     "tests": tests_of(e["id"])}
                                     for e in envs if e["application_id"] == a["id"]]})
-        try:
-            active = [j for j in await jobs(request) if j.get("status") in ("queued", "running")]
-        except HTTPException:
-            active = []
-        try:  # an older Worker has no spend read: the Overview shows the rest
-            days = (await worker("GET", "/jobs/spend?" + urlencode({"workspace": ws["id"], "days": 30}), user["subject"])).json()
-            spend = {"days": 30, "total_usd": round(sum(d["cost_usd"] for d in days), 6), "runs": sum(d["runs"] for d in days),
-                     "by_day": [{"day": d["day"], "cost_usd": d["cost_usd"], "runs": d["runs"]} for d in days]}
-        except HTTPException:
-            spend = None
         return {"workspace": {"id": ws["id"], "name": ws["name"], "logo": logo_url(ws)}, "open": counts(rows),
-                "open_30d_ago": overview_history.open_at(rows, month), "trend": overview_history.open_series(rows, now),
+                "open_30d_ago": overview_history.baseline(rows, month), "trend": overview_history.open_series(rows, now),
                 "new_7d": sum(1 for f in rows if (f["first_seen"] or 0) >= week),
                 "fixed_7d": sum(1 for f in rows if f["status"] == "fixed" and (f["status_at"] or 0) >= week),
                 "new_30d": sum(1 for f in rows if (f["first_seen"] or 0) >= month),

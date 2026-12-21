@@ -32,6 +32,11 @@ assert "new Intl.DateTimeFormat" in ch or 'toLocaleDateString' in ch,'dates in t
 assert '.workspace-content .overview-col>section.panel,.workspace-content .overview-col .overview-apps>section.panel{margin:0}' in css,'cards in a column are spaced by its gap only, not gap plus the stacked-panel margin'
 assert '.overview-headline .headline-change.down' in css,'the change colour beats the muted small text'
 assert '{c.before!=null&&(c.now>0||c.before>0)&&<small' in ov,'no "same vs 30 days ago" when there was nothing then and nothing now'
+assert 'onPointerDown={move}' in ch,'a tap shows the day too'
+assert 'useEffect(()=>setHover(null),[trend])' in ch,'a refresh never leaves the tooltip on another day'
+assert 'waiting.slice(0,5)' in ch,'the queue in the side column is capped'
+assert '{ac.before!=null&&(ac.now>0||ac.before>0)&&<span' in ov,'no 0 -> 0 chip, and none without a 30-day baseline'
+assert 'archived ones included' not in ch,'deleted runs drop out of spend, so the copy promises nothing about them'
 for x in ['.overview-headline{','.trend-chart{','.overview-main{','.test-line{','.spend-bars{','.trend-tip{']:assert x in css,x
 assert re.search(r'\.trend-chart svg\{[^}]*width:100%',css),'charts scale to their card'
 print('Passed: Overview and Findings pages, routes and sidebar order, and the 0.26.0 safety-first Overview.')

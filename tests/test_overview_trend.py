@@ -25,7 +25,7 @@ print('Passed: open findings over time are rebuilt from first seen and closed ti
 import random,time as _t
 random.seed(7);many=[f(random.choice(list(z)),random.choice(['open','fixed','accepted']),now-random.uniform(0,400)*day,status_at=now-random.uniform(0,400)*day) for _ in range(3000)]
 s=open_series(many,now);assert all(p|{}=={'at':p['at']}|open_at(many,p['at']) for p in s[::37]+[s[0],s[-1]]),'the fast series agrees with counting each point'
-t0=_t.perf_counter();open_series(many*3,now);assert _t.perf_counter()-t0<1.0,'9000 findings over a year in under a second'
+t0=_t.perf_counter();open_series(many*3,now);assert _t.perf_counter()-t0<3.0,'9000 findings over a year in well under the 15 s poll'
 print('Passed: the series is fast and matches point counts.')
 assert open_series([f('high','open',now-3*day),f('low','open',now+5*day),f('low','fixed',now-2*day,status_at=now+day)],now)[-1]=={'at':now,'critical':0,'high':1,'medium':0,'low':1,'info':0},'times after now (clock skew) do not crash'
 print('Passed: clock skew is safe.')

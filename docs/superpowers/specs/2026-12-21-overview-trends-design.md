@@ -37,3 +37,12 @@ Spend is shown, but last. Inspired by ARTEX's overview; nothing copied (ARTEX is
   `open_30d_ago`, per application `open_30d_ago`, per environment `tests`, and `spend`.
 - Charts are plain SVG (no chart library): one stacked area, small per-test lines, spend bars. Colours from the severity
   tokens already in style.css. Accessible: each chart has a text summary for screen readers.
+
+## After the review (decided by the builder)
+- No 30-day baseline (`open_30d_ago: null`) for a scope with nothing tracked 30 days ago: "0 → 12" would read as
+  getting less safe. A 0 → 0 change is not shown.
+- Per-test counts leave out findings now marked false positive (not real issues); accepted risks still count.
+- `finding_occurrences (job_id)` gets an index (web migration v18): the per-test counts run on every poll.
+- The newest run of each environment is summarised in its own batch, and the Worker calls run together; a failing batch
+  loses only its own jobs. Any odd spend answer hides spend instead of failing the Overview.
+- Spend days are rolling 24-hour windows; a run exactly 30 days old is outside them.
