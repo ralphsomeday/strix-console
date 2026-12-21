@@ -74,6 +74,12 @@ Don't add a framework, state library, CSS framework or database to solve one pro
 - **Scans only hit allowed hosts.** Targets must be in the workspace's allowlist; a new workspace allows nothing.
 - **Redact before storing or showing logs** (`app/redact.py`). Worker output shown in the UI is private to signed-in operators.
   Cut long text only after redacting it: a secret cut in half no longer matches its scrub value and leaves a prefix.
+- **History is rebuilt, not stored twice.** The findings table keeps each finding's latest status only; the Overview
+  trend counts a finding open from `first_seen` until `status_at` (else `last_seen`). Per-test counts come from
+  `finding_occurrences`. Add a history table only if a rule needs exact reopen cycles. Keep these reads linear in rows
+  (difference arrays), because the Overview polls every 15 s.
+- **A new Worker read is optional for the Console.** The Console must work against the previous Worker (updates go
+  Worker first, but not always): catch its 404 and hide that part (`spend: null`), as `/jobs/spend` does.
 - **Test-only switches stay in test.** `FIXTURE_EXECUTOR=1` only with `APP_ENV=test`, never in production.
 - **Images are pinned by digest.** Dependencies are updated on purpose, not by floating tags.
 - **Reproduction details stay on the Worker.** PoC code and evidence are kept only in the Worker's `findings_detail`

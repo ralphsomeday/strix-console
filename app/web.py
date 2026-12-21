@@ -32,6 +32,7 @@ from . import inbox
 from . import findings as tracked
 from . import integrations, linear, slack
 from . import run_events
+from . import overview_history
 from .integrations import IntegrationError
 from . import logos
 from . import mcp, mcp_spend
@@ -2037,6 +2038,7 @@ def create_app():
             raise HTTPException(422, f"Your budget ceiling is ${ceiling:.2f}; raise it in Settings first")
         return shared_job((await worker("POST", "/jobs/" + job_id + "/budget", user["subject"], json=data.model_dump())).json())
 
+    TESTS_SHOWN, TESTS_LOOKBACK = 8, 16  # per environment: the finished tests drawn, out of its latest runs
     SEVERITY_ORDER = "CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END"
 
     def finding_view(r):
@@ -2117,52 +2119,86 @@ def create_app():
 
     @app.get("/api/overview")
     async def overview(request: Request):
-        """The workspace at a glance: open findings by severity, this week's new and fixed, accepted risk, each
-        application's open findings and each environment's last run, and what is queued or running now."""
+        """The workspace at a glance, safety first: open findings by severity now, 30 days ago and over time (rebuilt from
+        the findings table), this week's and this month's new and fixed, each application's open findings, each
+        environment's last run and what its last finished tests found, what is running now, and the last 30 days' spend."""
         user = identity(request)
         ws = current_workspace(request, user)
-        levels = ("critical", "high", "medium", "low", "info")
-        week = time.time() - 7 * 86400
+        levels = overview_history.LEVELS
+        now = time.time()
+        week, month = now - 7 * 86400, now - 30 * 86400
         await sync_findings(user["subject"])
         with database() as c:
             rows = [dict(r) for r in c.execute(
-                "SELECT application_id, severity, status, first_seen, status_at, not_found_job FROM findings WHERE workspace_id=?", (ws["id"],))]
+                "SELECT application_id, severity, status, first_seen, last_seen, status_at, not_found_job FROM findings WHERE workspace_id=?", (ws["id"],))]
             top = [{k: r[k] for k in ("id", "title", "severity", "application", "environment", "endpoint", "last_seen")} for r in c.execute(
                 FINDING_SELECT + "WHERE f.workspace_id=? AND f.status='open' ORDER BY " + SEVERITY_ORDER + ", f.last_seen DESC, f.id LIMIT 5", (ws["id"],))]
             apps = [dict(r) for r in c.execute("SELECT id, name FROM applications WHERE workspace_id=? ORDER BY lower(name)", (ws["id"],))]
             envs = [dict(r) for r in c.execute(
                 "SELECT e.id, e.name, e.application_id FROM environments e JOIN applications a ON a.id=e.application_id "
                 "WHERE a.workspace_id=? ORDER BY e.created, lower(e.name)", (ws["id"],))]
-            newest = {r["environment_id"]: r["job_id"] for r in c.execute(
-                "SELECT DISTINCT ON (je.environment_id) je.environment_id, je.job_id FROM job_environments je "
-                "JOIN environments e ON e.id=je.environment_id JOIN applications a ON a.id=e.application_id WHERE a.workspace_id=? "
-                "ORDER BY je.environment_id, je.created DESC", (ws["id"],))}
-        try:  # job status and cost live in the Worker's database
-            summary = {j["id"]: j for j in (await worker("GET", "/jobs/summary?ids=" + ",".join(sorted(set(newest.values()))[:200]), user["subject"])).json()} if newest else {}
+            # each environment's latest runs, newest first: the newest is its last run, the finished ones are its tests
+            recent = {}
+            for r in c.execute(
+                    "SELECT environment_id, job_id FROM (SELECT je.environment_id, je.job_id, row_number() OVER "
+                    "(PARTITION BY je.environment_id ORDER BY je.created DESC) AS n FROM job_environments je "
+                    "JOIN environments e ON e.id=je.environment_id JOIN applications a ON a.id=e.application_id WHERE a.workspace_id=?) x "
+                    "WHERE n<=? ORDER BY environment_id, n", (ws["id"], TESTS_LOOKBACK)):
+                recent.setdefault(r["environment_id"], []).append(r["job_id"])
+        newest = {env: ids[0] for env, ids in recent.items()}
+        wanted = sorted({j for ids in recent.values() for j in ids})
+        summary = {}
+        try:  # job status and cost live in the Worker's database; it answers at most 200 ids at a time
+            for i in range(0, len(wanted), 200):
+                summary |= {j["id"]: j for j in (await worker("GET", "/jobs/summary?ids=" + ",".join(wanted[i:i + 200]), user["subject"])).json()}
         except HTTPException:
             summary = {}
         last = {env: {"job_id": job, "status": summary[job]["status"], "ended": summary[job]["ended"], "cost_usd": summary[job]["cost_usd"]}
                 for env, job in newest.items() if job in summary}
+        finished = {env: [j for j in ids if summary.get(j, {}).get("status") == "completed"][:TESTS_SHOWN][::-1] for env, ids in recent.items()}
+        found = {}
+        if any(finished.values()):
+            with database() as c:
+                for r in c.execute("SELECT o.job_id, coalesce(o.severity, f.severity) AS severity, count(*) AS n FROM finding_occurrences o "
+                                   "JOIN findings f ON f.id=o.finding_id WHERE f.workspace_id=? AND o.job_id = ANY(?) GROUP BY 1, 2",
+                                   (ws["id"], [j for ids in finished.values() for j in ids])):
+                    level = r["severity"] if r["severity"] in levels else "info"
+                    found.setdefault(r["job_id"], dict.fromkeys(levels, 0))[level] += r["n"]
+
+        def tests_of(env_id):
+            return [{"job_id": j, "ended": summary[j]["ended"], "found": found.get(j, dict.fromkeys(levels, 0)),
+                     "total": sum(found.get(j, {}).values())} for j in finished.get(env_id, [])]
+
         def counts(items):
             return {level: sum(1 for f in items if f["status"] == "open" and f["severity"] == level) for level in levels}
         result_apps = []
         for a in apps:
             mine = [f for f in rows if f["application_id"] == a["id"]]
-            result_apps.append({"id": a["id"], "name": a["name"], "open": counts(mine),
+            result_apps.append({"id": a["id"], "name": a["name"], "open": counts(mine), "open_30d_ago": overview_history.open_at(mine, month),
                                 "not_found": sum(1 for f in mine if f["status"] == "open" and f["not_found_job"]),
                                 "environments": [{"id": e["id"], "name": e["name"], "last_run": (
-                                    {k: last[e["id"]][k] for k in ("job_id", "status", "ended", "cost_usd")} if e["id"] in last else None)}
+                                    {k: last[e["id"]][k] for k in ("job_id", "status", "ended", "cost_usd")} if e["id"] in last else None),
+                                    "tests": tests_of(e["id"])}
                                     for e in envs if e["application_id"] == a["id"]]})
         try:
             active = [j for j in await jobs(request) if j.get("status") in ("queued", "running")]
         except HTTPException:
             active = []
+        try:  # an older Worker has no spend read: the Overview shows the rest
+            days = (await worker("GET", "/jobs/spend?" + urlencode({"workspace": ws["id"], "days": 30}), user["subject"])).json()
+            spend = {"days": 30, "total_usd": round(sum(d["cost_usd"] for d in days), 6), "runs": sum(d["runs"] for d in days),
+                     "by_day": [{"day": d["day"], "cost_usd": d["cost_usd"], "runs": d["runs"]} for d in days]}
+        except HTTPException:
+            spend = None
         return {"workspace": {"id": ws["id"], "name": ws["name"], "logo": logo_url(ws)}, "open": counts(rows),
+                "open_30d_ago": overview_history.open_at(rows, month), "trend": overview_history.open_series(rows, now),
                 "new_7d": sum(1 for f in rows if (f["first_seen"] or 0) >= week),
                 "fixed_7d": sum(1 for f in rows if f["status"] == "fixed" and (f["status_at"] or 0) >= week),
+                "new_30d": sum(1 for f in rows if (f["first_seen"] or 0) >= month),
+                "fixed_30d": sum(1 for f in rows if f["status"] == "fixed" and (f["status_at"] or 0) >= month),
                 "accepted": sum(1 for f in rows if f["status"] == "accepted"),
                 "false_positive": sum(1 for f in rows if f["status"] == "false_positive"), "top": top,
-                "applications": result_apps, "running": active}
+                "applications": result_apps, "running": active, "spend": spend}
 
     @app.get("/api/findings/{finding_id}")
     async def finding_detail(request: Request, finding_id: str, sync: bool = True):

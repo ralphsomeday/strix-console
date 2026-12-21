@@ -96,6 +96,15 @@ Rules every screen follows. Check new and changed forms against them before a re
 - Lists that grow while you watch (agent steps, worker output, chat) have a fixed height and scroll inside themselves, with an Auto-scroll switch. New lines never push or jump the page (`useFollow`, `FollowToggle`).
 - Component classes carry their component's name (`live-steps-pinned`); a bare utility word such as `fixed` or `hidden` collides with existing utilities.
 
+## Charts and the Overview
+- The Overview answers "is it getting safer?" first (open now against 30 days ago, the trend, each environment's
+  finished tests), then "what is running", then spend. A new block goes where it fits that order, not on top.
+- Charts are plain SVG from a pure model (`overview-model.js`, tested via node): `width:100%` of their card, never NaN,
+  nothing drawn when there is nothing to draw. Each chart has a `role="img"` label that says what it shows in words.
+- Down is good: fewer open findings shows green, more shows orange. Never colour a rise in findings as success.
+- Live panels on the Overview poll at most 3 running assessments, every 10 s; the assessment page polls faster.
+- Dates in charts use the reader's own time zone (`Intl.DateTimeFormat`); the server counts "days ago".
+
 ## Motion
 
 - Panels that open and close move both ways: the Copilot drawer slides in and out on every open, not only the first time it mounts.

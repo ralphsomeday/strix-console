@@ -25,6 +25,8 @@ async def main():
     SUMMARY['11111111111111111111111111111111']={'id':'11111111111111111111111111111111','status':'completed','ended':now-day,'cost_usd':0.42}
     SUMMARY['00000000000000000000000000000000']={'id':'00000000000000000000000000000000','status':'failed','ended':now-5*day,'cost_usd':0.1}
     c.execute("INSERT INTO job_environments (job_id,environment_id,started_by,created) VALUES ('00000000000000000000000000000000','e1','one',?),('11111111111111111111111111111111','e1','one',?)",(now-5*day,now-2*day))
+    SUMMARY['22222222222222222222222222222222']={'id':'22222222222222222222222222222222','status':'completed','ended':now-9*day,'cost_usd':0.3}
+    c.execute("INSERT INTO job_environments (job_id,environment_id,started_by,created) VALUES ('22222222222222222222222222222222','e1','one',?)",(now-10*day,))
     def f(i,ws,app_,envi,sev,status,first,status_at=None,not_found=None):
      c.execute("INSERT INTO findings (id,workspace_id,application_id,environment_id,scope_key,match_key,title,severity,status,first_seen,last_seen,status_at,not_found_job) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",(i,ws,app_,envi,'env:'+str(envi),'k'+i,'T'+i,sev,status,first,first,status_at,not_found))
     f('1','default','a1','e1','critical','open',now-2*day,not_found='j1')
@@ -38,12 +40,21 @@ async def main():
     f('9','default',None,None,'low','open',now-30*day)
     f('10','b','a3','e4','critical','open',now-day)
     f('11','default','a2','e3','low','false_positive',now-30*day)
+   with database() as c:
+    for fid,job,sev in (('2','22222222222222222222222222222222','high'),('6','22222222222222222222222222222222','low'),('7','22222222222222222222222222222222','low'),('8','22222222222222222222222222222222','medium'),
+                        ('1','11111111111111111111111111111111','critical'),('2','11111111111111111111111111111111','high'),('6','11111111111111111111111111111111','low'),
+                        ('2','00000000000000000000000000000000','high')):
+     c.execute("INSERT INTO finding_occurrences VALUES (?,?,?,'{}'::jsonb,?)",(fid,job,sev,now))
+   SPEND={'on':True}
    cookie=TimestampSigner(env['SESSION_SECRET']).sign(base64.b64encode(json.dumps({'sid':'one'}).encode())).decode()
    running={'id':'j9','status':'running','target':'https://shop.test/','created':now,'mode':'quick'}
    async def remote(req):
     if req.url.path=='/jobs':return httpx.Response(200,json=[running,{'id':'11111111111111111111111111111111','status':'completed'}])
     if req.url.path=='/jobs/summary':return httpx.Response(200,json=[SUMMARY[i] for i in req.url.params['ids'].split(',') if i in SUMMARY])
     if req.url.path=='/findings-artifacts':return httpx.Response(200,json=[])
+    if req.url.path=='/jobs/spend':
+     assert req.url.params['days']=='30' and req.headers.get('X-Workspace') is None and req.url.params['workspace']
+     return httpx.Response(200,json=[{'day':0,'cost_usd':1.5,'input_tokens':10,'output_tokens':2,'runs':2},{'day':3,'cost_usd':0.25,'input_tokens':5,'output_tokens':1,'runs':1}]) if SPEND['on'] else httpx.Response(404,json={'detail':'Not Found'})
     return httpx.Response(200,json={'ready':False,'fixture':False})
    real=httpx.AsyncClient
    def mock(*a,**kw):kw['transport']=httpx.MockTransport(remote);return real(*a,**kw)
@@ -64,7 +75,19 @@ async def main():
      assert envs['Staging']['last_run']=={'job_id':'11111111111111111111111111111111','status':'completed','ended':now-day,'cost_usd':0.42},envs['Staging']
      assert envs['Production']['last_run'] is None
      assert [j['id'] for j in o['running']]==['j9']
+     z={'critical':0,'high':0,'medium':0,'low':0,'info':0}
+     assert o['trend'][-1]|{}=={'at':o['trend'][-1]['at']}|o['open'] and len(o['trend'])==31,'the trend ends at what is open now and starts with the first finding'
+     assert o['open_30d_ago']==z|{'high':2,'low':3},o['open_30d_ago']
+     assert o['new_30d']==3 and o['fixed_30d']==2,o
+     assert apps['Shop']['open_30d_ago']==z|{'high':2,'low':2} and apps['Admin']['open_30d_ago']==z,apps['Shop']['open_30d_ago']
+     tests=envs['Staging']['tests']
+     assert [(t['job_id'][0],t['total']) for t in tests]==[('2',4),('1',3)],'finished tests only, oldest first, with what each found'
+     assert tests[0]['found']==z|{'high':1,'low':2,'medium':1} and tests[1]['ended']==now-day,tests
+     assert envs['Production']['tests']==[] and {e['name']:e for e in apps['Admin']['environments']}['Dev']['tests']==[]
+     assert o['spend']=={'days':30,'total_usd':1.75,'runs':3,'by_day':[{'day':0,'cost_usd':1.5,'runs':2},{'day':3,'cost_usd':0.25,'runs':1}]},o['spend']
+     SPEND['on']=False
+     o2=(await c.get('/api/overview',headers={'X-Workspace':'default'})).json();assert o2['spend'] is None and o2['open']==o['open'],'an older Worker without spend: the rest still works'
      o=(await c.get('/api/overview',headers={'X-Workspace':'b'})).json()
      assert o['open']=={'critical':1,'high':0,'medium':0,'low':0,'info':0} and [t['id'] for t in o['top']]==['10'] and [a['name'] for a in o['applications']]==['Other']
 asyncio.run(main())
-print('Passed: the overview counts open, new, fixed and accepted findings per workspace, per application and per environment.')
+print('Passed: the overview counts open, new, fixed and accepted findings per workspace, application and environment, with the trend, each test and spend.')
